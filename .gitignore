@@ -1,0 +1,40 @@
+# Git worktrees
+.worktrees/
+worktrees/
+
+# Android / Gradle
+*.iml
+.gradle/
+local.properties
+.idea/
+.DS_Store
+build/
+*/build/
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Secrets & local files
+.env
+.env.*
+!.env.example
+google-services.json
+*.jks
+*.keystore
+*.key
+*.pem
+*.crt
+*.db*
+*.bak
+*.bac
+
+# Agent / IDE local dirs
+.gemini/
+.claude/
+.agents/
+.impeccable/
+.vscode/
