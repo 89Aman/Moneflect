@@ -1,0 +1,60 @@
+rules_version = '2';
+
+// ===============================================================
+// Cloud Storage Security Rules — Moneflect Encrypted Backups
+// ===============================================================
+//
+// Allowed path:
+//   finance-backups/{userId}/history/{backupId}.enc
+//
+// Guarantees:
+//   - Strict per-user ownership (request.auth.uid == userId)
+//   - Encrypted .enc blobs only (strict filename pattern)
+//   - Bounded blob size (> 0 bytes and <= 100 MiB)
+//   - Explicit binary content-type check on upload
+//   - Default deny for all other paths
+// ===============================================================
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isAuthenticated() {
+      return request.auth != null && request.auth.uid != null && request.auth.uid.size() > 0;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isValidBackupFileName(fileName) {
+      return fileName is string
+        && fileName.size() >= 5
+        && fileName.size() <= 132
+        && fileName.matches('^[a-zA-Z0-9_-]{1,128}\\.enc$');
+    }
+
+    function isValidEncryptedBlob() {
+      return request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 100 * 1024 * 1024
+        && (
+          request.resource.contentType == 'application/octet-stream'
+          || request.resource.contentType == 'application/x-moneflect-backup'
+        );
+    }
+
+    match /finance-backups/{userId}/history/{fileName} {
+      allow get: if isOwner(userId) && isValidBackupFileName(fileName);
+      allow list: if isOwner(userId);
+      allow create, update: if isOwner(userId)
+        && isValidBackupFileName(fileName)
+        && isValidEncryptedBlob();
+      allow delete: if isOwner(userId) && isValidBackupFileName(fileName);
+    }
+
+    // Default deny all other paths.
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
