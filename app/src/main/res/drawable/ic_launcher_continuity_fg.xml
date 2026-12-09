@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Continuity: clean continuous infinity loop -->
+    <path
+        android:pathData="M54,54 C48,44 34,44 34,54 C34,64 48,64 54,54"
+        android:strokeColor="#A5C4A9"
+        android:strokeLineCap="round"
+        android:strokeWidth="6" />
+    <path
+        android:pathData="M54,54 C60,44 74,44 74,54 C74,64 60,64 54,54"
+        android:strokeColor="#F7F8F6"
+        android:strokeLineCap="round"
+        android:strokeWidth="6" />
+</vector>

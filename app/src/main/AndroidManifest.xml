@@ -1,0 +1,200 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application
+        android:name=".MoneflectApp"
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher_growth"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_growth"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Moneflect">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- 1. Growth (Default enabled) -->
+        <activity-alias
+            android:name=".launcher.GrowthLauncherAlias"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_growth"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_growth"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 2. Wallet -->
+        <activity-alias
+            android:name=".launcher.WalletLauncherAlias"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_wallet"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_wallet"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 3. Analytics -->
+        <activity-alias
+            android:name=".launcher.AnalyticsLauncherAlias"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_analytics"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_analytics"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 4. Layers -->
+        <activity-alias
+            android:name=".launcher.LayersLauncherAlias"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_layers"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_layers"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 5. Connections -->
+        <activity-alias
+            android:name=".launcher.ConnectionsLauncherAlias"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_connections"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_connections"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 6. Security -->
+        <activity-alias
+            android:name=".launcher.SecurityLauncherAlias"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_security"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_security"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 7. Fourfold -->
+        <activity-alias
+            android:name=".launcher.FourfoldLauncherAlias"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_fourfold"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_fourfold"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 8. Compass -->
+        <activity-alias
+            android:name=".launcher.CompassLauncherAlias"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_compass"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_compass"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 9. Continuity -->
+        <activity-alias
+            android:name=".launcher.ContinuityLauncherAlias"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_continuity"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_continuity"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 10. Progress -->
+        <activity-alias
+            android:name=".launcher.ProgressLauncherAlias"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_progress"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_progress"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 11. Stack -->
+        <activity-alias
+            android:name=".launcher.StackLauncherAlias"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_stack"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_stack"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 12. Home Finance -->
+        <activity-alias
+            android:name=".launcher.HomeFinanceLauncherAlias"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_home_finance"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_home_finance"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+    </application>
+
+</manifest>
