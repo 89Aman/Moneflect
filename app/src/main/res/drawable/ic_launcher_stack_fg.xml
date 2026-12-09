@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Stack: four compounding horizontal reserve bars -->
+    <path
+        android:fillColor="#F7F8F6"
+        android:pathData="M40,34 L68,34 C70.2,34 72,35.8 72,38 C72,40.2 70.2,42 68,42 L40,42 C37.8,42 36,40.2 36,38 C36,35.8 37.8,34 40,34 Z" />
+    <path
+        android:fillColor="#A5C4A9"
+        android:pathData="M37,46 L71,46 C73.2,46 75,47.8 75,50 C75,52.2 73.2,54 71,54 L37,54 C34.8,54 33,52.2 33,50 C33,47.8 34.8,46 37,46 Z" />
+    <path
+        android:fillColor="#F7F8F6"
+        android:pathData="M37,58 L71,58 C73.2,58 75,59.8 75,62 C75,64.2 73.2,66 71,66 L37,66 C34.8,66 33,64.2 33,62 C33,59.8 34.8,58 37,58 Z" />
+    <path
+        android:fillColor="#A5C4A9"
+        android:pathData="M34,70 L74,70 C76.2,70 78,71.8 78,74 C78,76.2 76.2,78 74,78 L34,78 C31.8,78 30,76.2 30,74 C30,71.8 31.8,70 34,70 Z" />
+</vector>

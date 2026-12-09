@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Layers: three stacked geometric planes -->
+    <path
+        android:fillColor="#F7F8F6"
+        android:pathData="M54,32 L76,43 L54,54 L32,43 Z" />
+    <path
+        android:pathData="M32,54 L54,65 L76,54"
+        android:strokeColor="#A5C4A9"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="4.8" />
+    <path
+        android:pathData="M32,65 L54,76 L76,65"
+        android:strokeColor="#F7F8F6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="4.8" />
+</vector>

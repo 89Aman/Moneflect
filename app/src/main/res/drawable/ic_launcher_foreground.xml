@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Minimal geometric Moneflect mark: ascending reflection bars -->
+    <path
+        android:fillColor="#A5C4A9"
+        android:pathData="M34,62 L44,52 L44,72 L34,72 Z" />
+    <path
+        android:fillColor="#F7F8F6"
+        android:pathData="M49,46 L59,36 L59,72 L49,72 Z" />
+    <path
+        android:fillColor="#F7F8F6"
+        android:pathData="M64,34 L74,34 L74,72 L64,72 Z" />
+</vector>
