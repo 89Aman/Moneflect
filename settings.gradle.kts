@@ -22,3 +22,9 @@ dependencyResolutionManagement {
 
 rootProject.name = "Moneflect"
 include(":app")
+include(":part2:contracts")
+include(
+    ":part2:reconciliation",
+    ":part2:connectors",
+    ":part2:local-ai",
+)
