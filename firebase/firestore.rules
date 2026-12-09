@@ -1,0 +1,146 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: users/{userId}/backup_manifests
+// Document ID: {backupId} (alphanumeric, '-', '_', 1..128 chars)
+// Purpose: Stores small encrypted-backup metadata manifests ONLY.
+//          Plaintext financial records and recovery secrets are NEVER stored here.
+// Fields:
+//   - backupId: string (required, immutable, matches document ID)
+//   - objectPath: string (required, immutable, exact path 'finance-backups/{userId}/history/{backupId}.enc')
+//   - createdAtEpochMs: int (required, immutable, > 0)
+//   - schemaVersion: int (required, immutable, 1..10000)
+//   - sizeBytes: int (required, immutable, 1..104857600 [100 MiB])
+//   - sha256Checksum: string (required, immutable, 64-char hex SHA-256)
+//   - encryptionVersion: int (required, immutable, 1..1000)
+//   - verificationState: string (required, one of 'PENDING', 'VERIFIED', 'FAILED')
+//   - keyBundleMetadata: map (required, <= 16 entries, must not contain plaintext secret/DEK keys)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null && request.auth.uid != null && request.auth.uid.size() > 0;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isValidBackupId(backupId) {
+      return backupId is string
+        && backupId.size() >= 1
+        && backupId.size() <= 128
+        && backupId.matches('^[a-zA-Z0-9_-]{1,128}$');
+    }
+
+    function isValidSha256(checksum) {
+      return checksum is string
+        && checksum.size() == 64
+        && checksum.matches('^[0-9a-fA-F]{64}$');
+    }
+
+    function isValidVerificationState(state) {
+      return state is string
+        && state in ['PENDING', 'VERIFIED', 'FAILED'];
+    }
+
+    function isSafeKeyBundleMetadata(meta) {
+      return meta is map
+        && meta.size() > 0
+        && meta.size() <= 16
+        && !meta.keys().hasAny([
+          'plaintextSecret',
+          'recoverySecret',
+          'rawDek',
+          'dek',
+          'password',
+          'passphrase'
+        ]);
+    }
+
+    function hasAllowedManifestKeys(data) {
+      return data.keys().hasOnly([
+        'backupId',
+        'objectPath',
+        'createdAtEpochMs',
+        'schemaVersion',
+        'sizeBytes',
+        'sha256Checksum',
+        'encryptionVersion',
+        'verificationState',
+        'keyBundleMetadata'
+      ]) && data.keys().hasAll([
+        'backupId',
+        'objectPath',
+        'createdAtEpochMs',
+        'schemaVersion',
+        'sizeBytes',
+        'sha256Checksum',
+        'encryptionVersion',
+        'verificationState',
+        'keyBundleMetadata'
+      ]);
+    }
+
+    function isValidBackupManifest(data, userId, backupId) {
+      return hasAllowedManifestKeys(data)
+        && isValidBackupId(backupId)
+        && data.backupId == backupId
+        && data.objectPath is string
+        && data.objectPath == ('finance-backups/' + userId + '/history/' + backupId + '.enc')
+        && data.createdAtEpochMs is int
+        && data.createdAtEpochMs > 0
+        && data.schemaVersion is int
+        && data.schemaVersion >= 1
+        && data.schemaVersion <= 10000
+        && data.sizeBytes is int
+        && data.sizeBytes > 0
+        && data.sizeBytes <= 104857600
+        && isValidSha256(data.sha256Checksum)
+        && data.encryptionVersion is int
+        && data.encryptionVersion >= 1
+        && data.encryptionVersion <= 1000
+        && isValidVerificationState(data.verificationState)
+        && isSafeKeyBundleMetadata(data.keyBundleMetadata);
+    }
+
+    function immutableManifestFieldsUnchanged() {
+      return request.resource.data.backupId == resource.data.backupId
+        && request.resource.data.objectPath == resource.data.objectPath
+        && request.resource.data.createdAtEpochMs == resource.data.createdAtEpochMs
+        && request.resource.data.schemaVersion == resource.data.schemaVersion
+        && request.resource.data.sizeBytes == resource.data.sizeBytes
+        && request.resource.data.sha256Checksum == resource.data.sha256Checksum
+        && request.resource.data.encryptionVersion == resource.data.encryptionVersion;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /users/{userId}/backup_manifests/{backupId} {
+      allow get, list: if isOwner(userId);
+      allow create: if isOwner(userId)
+        && isValidBackupManifest(request.resource.data, userId, backupId);
+      allow update: if isOwner(userId)
+        && isValidBackupManifest(request.resource.data, userId, backupId)
+        && immutableManifestFieldsUnchanged();
+      allow delete: if isOwner(userId);
+    }
+
+    // Default deny everything else (no plaintext financial records allowed).
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

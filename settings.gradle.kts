@@ -28,3 +28,7 @@ include(
     ":part2:connectors",
     ":part2:local-ai",
 )
+include(":core:backup-crypto")
+include(":feature:backup-cloud")
+include(":feature:ota-update")
+include(":feature:settings-backup")
