@@ -18,6 +18,8 @@ class AccountRepository(
 
     fun observeActiveAccounts(): Flow<List<AccountEntity>> = accountDao.observeActiveAccounts()
 
+    fun observeAllAccounts(): Flow<List<AccountEntity>> = accountDao.observeAllAccounts()
+
     fun observeTotalAssetAccountsBalanceMinor(): Flow<Long> =
         accountDao.observeTotalAssetAccountsBalanceMinor()
 

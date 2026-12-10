@@ -18,6 +18,7 @@ import com.moneflect.backup.crypto.IntegrityCheckResult
 import com.moneflect.backup.crypto.KeyManagementException
 import com.moneflect.backup.crypto.WrappedKey
 import com.moneflect.ota.ApkInstallLaunchResult
+import com.moneflect.ota.OtaDownloader
 import com.moneflect.ota.OtaManifestSource
 import com.moneflect.ota.OtaReleaseManifest
 import com.moneflect.ota.OtaUpgradeManager
@@ -25,9 +26,12 @@ import com.moneflect.ota.OtaUpgradeState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -108,6 +112,9 @@ class Part3CoordinatorTest {
         assertTrue(blobStorage.blobs.containsKey(expectedPath))
         assertEquals(1, manifestStore.manifests["uid_test_123"]?.size)
 
+        // Verify local .enc artifact was cleaned up after upload
+        assertFalse(File(cloudResult.localArtifact.encryptedFilePath).exists())
+
         // Verify Part 1 backup_manifest table recorded VERIFIED entry
         val localManifest = manifestDao.getLatestVerified()
         assertEquals(cloudResult.manifest.backupId, localManifest?.id)
@@ -131,6 +138,141 @@ class Part3CoordinatorTest {
         val otaState = coordinator.checkForOtaUpdate()
         assertTrue(otaState is OtaUpgradeState.UpdateAvailable)
         assertEquals(2, (otaState as OtaUpgradeState.UpdateAvailable).manifest.versionCode)
+    }
+
+    @Test
+    fun googleSignInAndDisconnectHandleSuccessAndErrors() = runTest {
+        val dbDir = tempFolder.newFolder("db_auth")
+        val workingDir = tempFolder.newFolder("working_auth")
+        val otaDir = tempFolder.newFolder("ota_auth")
+        val activeDb = File(dbDir, "moneflect_encrypted.db").apply {
+            writeBytes("db".toByteArray())
+        }
+
+        val authProvider = FakeCloudAuthProvider(user = null)
+        val snapshotProvider = FileSnapshotProvider(activeDb)
+        val coordinator = Part3Coordinator(
+            backupManifestDao = FakeBackupManifestDao(),
+            authProvider = authProvider,
+            blobStorage = InMemoryCloudBlobStorage(),
+            manifestStore = InMemoryBackupManifestStore(),
+            deviceKeyStore = InMemoryDeviceKeyStore(),
+            snapshotProvider = snapshotProvider,
+            integrityChecker = snapshotProvider,
+            workingDir = workingDir,
+            otaUpgradeManager = OtaUpgradeManager(
+                manifestSource = object : OtaManifestSource {
+                    override suspend fun fetchLatestManifest(): OtaReleaseManifest = error("unused")
+                },
+                otaCacheDir = otaDir,
+                currentVersionCode = 1,
+                currentSdkInt = 34,
+                ioDispatcher = Dispatchers.Unconfined,
+            ),
+            installApk = { ApkInstallLaunchResult.Launched },
+            crashReporter = NoOpCrashReporter,
+            ioDispatcher = Dispatchers.Unconfined,
+        )
+
+        authProvider.signInFailure = IllegalStateException("Invalid token")
+        val failSignIn = coordinator.signInWithGoogleIdToken("bad-token")
+        assertTrue(failSignIn.isFailure)
+        assertFalse(coordinator.status.value.isSignedIn)
+        assertEquals("Invalid token", coordinator.status.value.errorMessage)
+
+        authProvider.signInFailure = null
+        val okSignIn = coordinator.signInWithGoogleIdToken("good-token")
+        assertTrue(okSignIn.isSuccess)
+        assertTrue(coordinator.status.value.isSignedIn)
+        assertEquals("uid_google_1", coordinator.status.value.userId)
+        assertNull(coordinator.status.value.errorMessage)
+
+        authProvider.disconnectFailure = IllegalStateException("Revoke failed")
+        val failDisconnect = coordinator.disconnectCloudAccount()
+        assertTrue(failDisconnect.isFailure)
+        assertEquals("Revoke failed", coordinator.status.value.errorMessage)
+        assertTrue(coordinator.status.value.isSignedIn)
+    }
+
+    @Test
+    fun downloadAndVerifyOtaForwardsLiveProgressStates() = runTest {
+        val dbDir = tempFolder.newFolder("db_ota")
+        val workingDir = tempFolder.newFolder("working_ota")
+        val otaDir = tempFolder.newFolder("ota_live")
+        val activeDb = File(dbDir, "moneflect_encrypted.db").apply {
+            writeBytes("db".toByteArray())
+        }
+
+        val apkBytes = "apk-binary-payload".toByteArray()
+        val sha256 = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(apkBytes)
+            .joinToString("") { "%02x".format(it) }
+        val manifest = OtaReleaseManifest(
+            versionCode = 2,
+            versionName = "0.2.0",
+            downloadUrl = "https://example.com/app-release.apk",
+            sizeBytes = apkBytes.size.toLong(),
+            sha256Checksum = sha256,
+            minAndroidSdk = 26,
+            releaseNotes = "Update",
+            publishedAtEpochMs = 1_750_000_000_000L,
+        )
+
+        val otaManager = OtaUpgradeManager(
+            manifestSource = object : OtaManifestSource {
+                override suspend fun fetchLatestManifest(): OtaReleaseManifest = manifest
+            },
+            downloader = object : OtaDownloader {
+                override suspend fun download(
+                    httpsUrl: String,
+                    destinationFile: File,
+                    maxBytes: Long,
+                    onProgress: (bytesDownloaded: Long, totalBytes: Long) -> Unit,
+                ): Long {
+                    onProgress(4L, maxBytes)
+                    yield()
+                    onProgress(maxBytes, maxBytes)
+                    yield()
+                    destinationFile.writeBytes(apkBytes)
+                    return apkBytes.size.toLong()
+                }
+            },
+            otaCacheDir = otaDir,
+            currentVersionCode = 1,
+            currentSdkInt = 34,
+            ioDispatcher = Dispatchers.Unconfined,
+        )
+
+        val snapshotProvider = FileSnapshotProvider(activeDb)
+        val coordinator = Part3Coordinator(
+            backupManifestDao = FakeBackupManifestDao(),
+            authProvider = FakeCloudAuthProvider(null),
+            blobStorage = InMemoryCloudBlobStorage(),
+            manifestStore = InMemoryBackupManifestStore(),
+            deviceKeyStore = InMemoryDeviceKeyStore(),
+            snapshotProvider = snapshotProvider,
+            integrityChecker = snapshotProvider,
+            workingDir = workingDir,
+            otaUpgradeManager = otaManager,
+            installApk = { ApkInstallLaunchResult.Launched },
+            crashReporter = NoOpCrashReporter,
+            ioDispatcher = Dispatchers.Unconfined,
+        )
+
+        val observedStates = mutableListOf<OtaUpgradeState>()
+        val collectJob = launch(Dispatchers.Unconfined) {
+            coordinator.status.collect { observedStates.add(it.otaState) }
+        }
+
+        val finalState = coordinator.downloadAndVerifyOta(manifest)
+        collectJob.cancel()
+
+        assertTrue(finalState is OtaUpgradeState.ReadyToInstall)
+        assertTrue(
+            "Expected Downloading(>0), got $observedStates",
+            observedStates.any { it is OtaUpgradeState.Downloading && it.bytesDownloaded > 0L },
+        )
+        assertTrue(observedStates.last() is OtaUpgradeState.ReadyToInstall)
     }
 }
 
@@ -156,8 +298,20 @@ private class FakeBackupManifestDao : BackupManifestDao {
 }
 
 private class FakeCloudAuthProvider(private var user: CloudUser?) : CloudAuthProvider {
+    var signInFailure: Throwable? = null
+    var disconnectFailure: Throwable? = null
+
     override fun currentUser(): CloudUser? = user
+
+    override suspend fun signInWithGoogleIdToken(idToken: String): Result<CloudUser> {
+        signInFailure?.let { return Result.failure(it) }
+        val signedIn = CloudUser(uid = "uid_google_1", email = "google@example.com")
+        user = signedIn
+        return Result.success(signedIn)
+    }
+
     override suspend fun disconnectAndRevoke(): Result<Unit> {
+        disconnectFailure?.let { return Result.failure(it) }
         user = null
         return Result.success(Unit)
     }

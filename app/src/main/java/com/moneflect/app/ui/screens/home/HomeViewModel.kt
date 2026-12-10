@@ -27,7 +27,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import java.time.Instant
 import java.time.LocalDate
@@ -51,9 +53,9 @@ class HomeViewModel(
     private val nowMillis: Long
         get() = clockMs()
 
-    private val currentMonthRange: Pair<Long, Long> by lazy { periodBounds(HomePeriod.THIS_MONTH) }
-    private val lastMonthRange: Pair<Long, Long> by lazy { periodBounds(HomePeriod.LAST_MONTH) }
-    private val upcomingRange: Pair<Long, Long> by lazy {
+    private fun currentMonthRange(): Pair<Long, Long> = periodBounds(HomePeriod.THIS_MONTH)
+    private fun lastMonthRange(): Pair<Long, Long> = periodBounds(HomePeriod.LAST_MONTH)
+    private fun upcomingRange(): Pair<Long, Long> {
         val today = Instant.ofEpochMilli(nowMillis).atZone(zoneId).toLocalDate()
         val startOfToday = today
             .atStartOfDay(zoneId)
@@ -65,7 +67,7 @@ class HomeViewModel(
             .atZone(zoneId)
             .toInstant()
             .toEpochMilli()
-        startOfToday to thirtyDaysLater
+        return startOfToday to thirtyDaysLater
     }
 
     private data class PortfolioSlice(
@@ -74,13 +76,15 @@ class HomeViewModel(
         val cards: List<HomeCreditCardSnapshotUi>,
         val accountNameMap: Map<String, String>,
         val cardNameMap: Map<String, String>,
+        val cardCurrencyMap: Map<String, String>,
     )
 
     private val portfolioFlow: Flow<PortfolioSlice> = combine(
         accountRepository.observeActiveAccounts(),
+        accountRepository.observeAllAccounts(),
         creditCardRepository.observeActiveCards(),
         fixedDepositRepository.observeActiveDeposits(),
-    ) { accounts, cards, deposits ->
+    ) { accounts, allAccounts, cards, deposits ->
         val snapshots = buildBalanceSnapshots(accounts, cards, deposits)
         val breakdown = netWorthCalculator.calculate(snapshots)
 
@@ -132,8 +136,9 @@ class HomeViewModel(
             netWorth = netWorthUi,
             accounts = accountSnapshots,
             cards = cardSnapshots,
-            accountNameMap = accounts.associate { it.id to it.nickname },
+            accountNameMap = allAccounts.associate { it.id to it.nickname },
             cardNameMap = cards.associate { it.id to it.nickname },
+            cardCurrencyMap = cards.associate { it.id to it.currency },
         )
     }
 
@@ -159,25 +164,34 @@ class HomeViewModel(
         recent to awaiting.size
     }
 
-    private val upcomingFlow: Flow<Pair<List<CardStatementEntity>, List<FixedDepositEntity>>> = combine(
-        creditCardRepository.observeUpcomingStatements(upcomingRange.first, upcomingRange.second),
-        fixedDepositRepository.observeUpcomingMaturities(upcomingRange.first, upcomingRange.second),
-    ) { statements, deposits ->
-        statements to deposits
+    private val upcomingFlow: Flow<Pair<List<CardStatementEntity>, List<FixedDepositEntity>>> = flow {
+        val range = upcomingRange()
+        emitAll(
+            combine(
+                creditCardRepository.observeUpcomingStatements(range.first, range.second),
+                fixedDepositRepository.observeUpcomingMaturities(range.first, range.second),
+            ) { statements, deposits ->
+                statements to deposits
+            }
+        )
     }
 
-    private val insightFlow: Flow<HomeInsightUi?> = combine(
-        insightsRepository.observeExplainableSpendingAlerts(
-            currentFrom = currentMonthRange.first,
-            currentTo = currentMonthRange.second,
-            previousFrom = lastMonthRange.first,
-            previousTo = lastMonthRange.second,
-        ),
-        insightsRepository.observeCategoryBreakdown(
-            fromDate = currentMonthRange.first,
-            toDate = currentMonthRange.second,
-        ),
-    ) { alerts, categories ->
+    private val insightFlow: Flow<HomeInsightUi?> = flow {
+        val currentRange = currentMonthRange()
+        val prevRange = lastMonthRange()
+        emitAll(
+            combine(
+                insightsRepository.observeExplainableSpendingAlerts(
+                    currentFrom = currentRange.first,
+                    currentTo = currentRange.second,
+                    previousFrom = prevRange.first,
+                    previousTo = prevRange.second,
+                ),
+                insightsRepository.observeCategoryBreakdown(
+                    fromDate = currentRange.first,
+                    toDate = currentRange.second,
+                ),
+            ) { alerts, categories ->
         val topAlert = alerts.maxByOrNull { it.percentChange }
         if (topAlert != null) {
             HomeInsightUi(
@@ -199,6 +213,8 @@ class HomeViewModel(
                 null
             }
         }
+            }
+        )
     }
 
     val uiState: StateFlow<HomeUiState> = combine(
@@ -238,7 +254,7 @@ class HomeViewModel(
                     title = portfolio.cardNameMap[stmt.creditCardId] ?: "Credit Card Bill",
                     subtitle = if (stmt.paidAmountMinor > 0L) "Remaining due" else "Statement bill due",
                     amountMinor = remainingMinor,
-                    currency = "INR",
+                    currency = portfolio.cardCurrencyMap[stmt.creditCardId] ?: "INR",
                     dueDateMillis = stmt.dueDate,
                     daysRemaining = days,
                     statusLabel = when {

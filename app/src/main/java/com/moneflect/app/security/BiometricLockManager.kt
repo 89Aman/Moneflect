@@ -46,11 +46,18 @@ class BiometricLockManager(
     )
     val state: StateFlow<LockState> = _state.asStateFlow()
 
+    private var hasAuthenticatedThisSession = false
+
     fun setLockEnabled(enabled: Boolean) {
         _state.update { current ->
+            val nextStatus = when {
+                !enabled -> LockStatus.UNLOCKED
+                !current.isLockEnabled && !hasAuthenticatedThisSession -> LockStatus.LOCKED
+                else -> current.status
+            }
             current.copy(
                 isLockEnabled = enabled,
-                status = if (!enabled) LockStatus.UNLOCKED else current.status,
+                status = nextStatus,
                 lastBackgroundTimestampMs = if (!enabled) null else current.lastBackgroundTimestampMs
             )
         }
@@ -106,6 +113,7 @@ class BiometricLockManager(
     }
 
     fun onAuthenticationSucceeded() {
+        hasAuthenticatedThisSession = true
         _state.update { it.copy(status = LockStatus.UNLOCKED, lastBackgroundTimestampMs = null) }
     }
 

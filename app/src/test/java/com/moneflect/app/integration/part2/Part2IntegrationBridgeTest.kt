@@ -32,6 +32,7 @@ import com.moneflect.part2.connectors.notifications.NotificationProcessResult
 import com.moneflect.part2.connectors.saf.SafDocumentHandle
 import com.moneflect.part2.connectors.saf.SafDocumentOpener
 import com.moneflect.part2.connectors.saf.SafImportKind
+import com.moneflect.part2.connectors.settings.SyncNowResult
 import com.moneflect.part2.contracts.model.SourceType
 import com.moneflect.part2.contracts.service.ProcessingOutcome
 import com.moneflect.part2.localai.download.ArtifactDownloader
@@ -44,6 +45,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
@@ -209,9 +211,52 @@ class Part2IntegrationBridgeTest {
         assertEquals(expectedAfterNoonMs, DailyScanScheduler.computeInitialDelayToNoonMillis(afterNoon))
     }
 
+    @Test
+    fun noOpGmailClientReportsClearNotConnectedFeedbackOnSyncAndFullScan() = runTest {
+        val harness = createHarness(gmailApiClient = NoOpGmailApiClient())
+        harness.coordinator.setSourceEnabled(SourceType.GMAIL, enabled = true)
+
+        val syncResult = harness.coordinator.syncNow(SourceType.GMAIL)
+        assertTrue(syncResult is SyncNowResult.Skipped)
+        assertEquals(Part2Coordinator.GMAIL_NOT_CONNECTED_MESSAGE, harness.coordinator.lastSyncMessage.value)
+
+        harness.coordinator.clearSyncMessage()
+        harness.coordinator.runFullScanNow()
+        assertEquals(Part2Coordinator.GMAIL_NOT_CONNECTED_MESSAGE, harness.coordinator.lastSyncMessage.value)
+    }
+
+    @Test
+    fun unreadableSafPdfAndCibilPdfReturnFriendlyMessageWithoutThrowing() = runTest {
+        val harness = createHarness(safContent = "%PDF-1.4 binary-stream-without-extractable-lines")
+
+        val statementResult = harness.coordinator.importSafDocument(
+            SafDocumentHandle(
+                uri = "content://com.android.providers.downloads/document/statement.pdf",
+                displayName = "statement.pdf",
+                mimeType = "application/pdf",
+                importKind = SafImportKind.BANK_STATEMENT_PDF,
+            ),
+        )
+        assertEquals(0, statementResult.acceptedCount)
+        assertEquals(Part2Coordinator.PDF_UNREADABLE_MESSAGE, harness.coordinator.lastSyncMessage.value)
+
+        harness.coordinator.clearSyncMessage()
+        val cibilResult = harness.coordinator.importCibilPdf(
+            SafDocumentHandle(
+                uri = "content://com.android.providers.downloads/document/cibil.pdf",
+                displayName = "cibil.pdf",
+                mimeType = "application/pdf",
+                importKind = SafImportKind.CIBIL_REPORT_PDF,
+            ),
+        )
+        assertNull(cibilResult)
+        assertEquals(Part2Coordinator.PDF_UNREADABLE_MESSAGE, harness.coordinator.lastSyncMessage.value)
+    }
+
     private fun createHarness(
         gmailMessages: List<GmailMessage> = emptyList(),
         safContent: String = "",
+        gmailApiClient: GmailApiClient? = null,
     ): TestHarness {
         val accountDao = InMemoryAccountDao()
         val cardDao = InMemoryCreditCardDao()
@@ -243,7 +288,7 @@ class Part2IntegrationBridgeTest {
                     onProgress: (Long, Long) -> Unit,
                 ) = Unit
             },
-            gmailApiClient = object : GmailApiClient {
+            gmailApiClient = gmailApiClient ?: object : GmailApiClient {
                 override suspend fun fetchMessages(
                     query: String,
                     syncCursor: String?,
@@ -294,6 +339,7 @@ class Part2IntegrationBridgeTest {
         override suspend fun update(account: AccountEntity) = upsert(account)
         override suspend fun getById(id: String): AccountEntity? = map[id]
         override fun observeActiveAccounts(): Flow<List<AccountEntity>> = flow
+        override fun observeAllAccounts(): Flow<List<AccountEntity>> = flow
         override suspend fun getAllAccounts(): List<AccountEntity> = map.values.toList()
         override fun observeTotalAssetAccountsBalanceMinor(): Flow<Long> = MutableStateFlow(0L)
         override fun observeTotalManualDebtMinor(): Flow<Long> = MutableStateFlow(0L)

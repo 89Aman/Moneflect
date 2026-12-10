@@ -359,6 +359,7 @@ private class ReactiveFakeAccountDao : AccountDao {
     override suspend fun update(account: AccountEntity) = upsert(account)
     override suspend fun getById(id: String): AccountEntity? = map[id]
     override fun observeActiveAccounts(): Flow<List<AccountEntity>> = flow
+    override fun observeAllAccounts(): Flow<List<AccountEntity>> = flow
     override suspend fun getAllAccounts(): List<AccountEntity> = map.values.toList()
     override fun observeTotalAssetAccountsBalanceMinor(): Flow<Long> = flow.map { list ->
         list.filter { it.accountType != AccountTypes.MANUAL_DEBT }

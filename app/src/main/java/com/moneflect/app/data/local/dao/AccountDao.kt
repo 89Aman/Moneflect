@@ -24,6 +24,9 @@ interface AccountDao {
     fun observeActiveAccounts(): Flow<List<AccountEntity>>
 
     @Query("SELECT * FROM accounts ORDER BY is_archived ASC, nickname ASC")
+    fun observeAllAccounts(): Flow<List<AccountEntity>>
+
+    @Query("SELECT * FROM accounts ORDER BY is_archived ASC, nickname ASC")
     suspend fun getAllAccounts(): List<AccountEntity>
 
     @Query(

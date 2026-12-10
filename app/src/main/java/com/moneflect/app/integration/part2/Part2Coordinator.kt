@@ -26,6 +26,7 @@ import com.moneflect.part2.connectors.saf.CibilImportResult
 import com.moneflect.part2.connectors.saf.SafDocumentHandle
 import com.moneflect.part2.connectors.saf.SafDocumentImporter
 import com.moneflect.part2.connectors.saf.SafDocumentOpener
+import com.moneflect.part2.connectors.saf.SafImportKind
 import com.moneflect.part2.connectors.saf.StatementImportResult
 import com.moneflect.part2.connectors.settings.SourceSettingsManager
 import com.moneflect.part2.connectors.settings.SourceSettingsSnapshot
@@ -52,6 +53,7 @@ import com.moneflect.part2.reconciliation.filter.LocalFinancialEventFilter
 import com.moneflect.part2.reconciliation.parser.DeterministicParserRegistry
 import com.moneflect.part2.reconciliation.pipeline.ReconciliationPipeline
 import com.moneflect.part2.reconciliation.transfer.TransferAndCardMatcher
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -96,6 +98,8 @@ class Part2Coordinator(
     private val clockMs: () -> Long = System::currentTimeMillis,
     private val appContext: Context? = null,
 ) {
+    private val isUsingNoOpGmail = gmailApiClient is NoOpGmailApiClient
+
     private val clock = ClockProvider { clockMs() }
 
     private val txRepo = Part2TransactionRepositoryAdapter(transactionDao, accountDao)
@@ -210,7 +214,11 @@ class Part2Coordinator(
             syncNow(SourceType.GMAIL)
         }
         refreshSources()
-        _lastSyncMessage.value = "Full phone scan complete."
+        _lastSyncMessage.value = if (isUsingNoOpGmail) {
+            GMAIL_NOT_CONNECTED_MESSAGE
+        } else {
+            "Full phone scan complete."
+        }
     }
 
     suspend fun setSourceEnabled(
@@ -244,6 +252,14 @@ class Part2Coordinator(
         sourceType: SourceType,
         dateRange: DateRange? = null,
     ): SyncNowResult {
+        if (sourceType == SourceType.GMAIL && isUsingNoOpGmail) {
+            _lastSyncMessage.value = GMAIL_NOT_CONNECTED_MESSAGE
+            refreshSources()
+            return SyncNowResult.Skipped(
+                sourceType = SourceType.GMAIL,
+                reason = GMAIL_NOT_CONNECTED_MESSAGE,
+            )
+        }
         val result = sourceSettingsManager.syncNow(sourceType, dateRange)
         _lastSyncMessage.value = when (result) {
             is SyncNowResult.GmailSynced ->
@@ -261,28 +277,67 @@ class Part2Coordinator(
     }
 
     suspend fun importSafDocument(handle: SafDocumentHandle): StatementImportResult {
-        val result = safImporter.importStatement(handle)
-        _lastSyncMessage.value =
-            "Imported ${result.fileName}: ${result.acceptedCount} added (${result.mergedCount} merged)"
-        refreshSources()
-        return result
+        return try {
+            val result = safImporter.importStatement(handle)
+            _lastSyncMessage.value = if (
+                handle.importKind == SafImportKind.BANK_STATEMENT_PDF &&
+                result.totalRecordsRead == 0
+            ) {
+                PDF_UNREADABLE_MESSAGE
+            } else {
+                "Imported ${result.fileName}: ${result.acceptedCount} added (${result.mergedCount} merged)"
+            }
+            refreshSources()
+            result
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Exception) {
+            _lastSyncMessage.value = if (handle.importKind == SafImportKind.BANK_STATEMENT_PDF) {
+                PDF_UNREADABLE_MESSAGE
+            } else {
+                "Could not import ${handle.displayName}. Please check the file format and try again."
+            }
+            refreshSources()
+            StatementImportResult(
+                sourceType = if (handle.importKind == SafImportKind.BANK_STATEMENT_PDF) {
+                    SourceType.STATEMENT_PDF
+                } else {
+                    SourceType.STATEMENT_CSV
+                },
+                fileName = handle.displayName,
+                totalRecordsRead = 0,
+                acceptedCount = 0,
+                mergedCount = 0,
+                needsReviewCount = 0,
+                discardedCount = 0,
+                importedAtEpochMillis = clockMs(),
+            )
+        }
     }
 
-    suspend fun importCibilPdf(handle: SafDocumentHandle): CibilImportResult {
-        val result = safImporter.importCibilReport(handle)
-        cibilSnapshotDao.upsert(
-            CibilSnapshotEntity(
-                id = UUID.randomUUID().toString(),
-                score = result.record.score,
-                retrievedAt = result.record.retrievedAtEpochMillis,
-                source = "CIBIL_PDF:${result.record.sourceFileName}",
-                notes = result.record.factors.takeIf { it.isNotEmpty() }?.joinToString("; "),
-                createdAt = clockMs(),
-            ),
-        )
-        _lastSyncMessage.value = "Imported CIBIL score ${result.record.score}"
-        refreshSources()
-        return result
+    suspend fun importCibilPdf(handle: SafDocumentHandle): CibilImportResult? {
+        return try {
+            val result = safImporter.importCibilReport(handle)
+            cibilSnapshotDao.upsert(
+                CibilSnapshotEntity(
+                    id = UUID.randomUUID().toString(),
+                    score = result.record.score,
+                    retrievedAt = result.record.retrievedAtEpochMillis,
+                    source = "CIBIL_PDF:${result.record.sourceFileName}",
+                    notes = result.record.factors.takeIf { it.isNotEmpty() }?.joinToString("; "),
+                    createdAt = clockMs(),
+                ),
+            )
+            _lastSyncMessage.value = "Imported CIBIL score ${result.record.score}"
+            refreshSources()
+            result
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Exception) {
+            _lastSyncMessage.value = PDF_UNREADABLE_MESSAGE
+            refreshSources()
+            null
+        }
     }
 
     suspend fun onNotificationPosted(notification: IncomingNotification): NotificationProcessResult {
@@ -418,6 +473,11 @@ class Part2Coordinator(
     }
 
     companion object {
+        internal const val GMAIL_NOT_CONNECTED_MESSAGE =
+            "Gmail sync is not connected yet. Use Notification Access or Import Statement (CSV/PDF) in Data Sources."
+        internal const val PDF_UNREADABLE_MESSAGE =
+            "This PDF could not be read automatically. Try exporting a CSV statement from your bank."
+
         val DEFAULT_GEMMA_SPEC = ModelArtifactSpec(
             fileName = "gemma-3-1b-it-int4.litertlm",
             version = "1.0.0",
@@ -539,7 +599,7 @@ private class HttpArtifactDownloader : ArtifactDownloader {
     }
 }
 
-private class NoOpGmailApiClient : GmailApiClient {
+internal class NoOpGmailApiClient : GmailApiClient {
     override suspend fun fetchMessages(
         query: String,
         syncCursor: String?,

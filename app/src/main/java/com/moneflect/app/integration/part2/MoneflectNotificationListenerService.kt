@@ -3,6 +3,7 @@ package com.moneflect.app.integration.part2
 import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import com.moneflect.app.MoneflectApp
 import com.moneflect.part2.connectors.notifications.IncomingNotification
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -32,7 +33,7 @@ class MoneflectNotificationListenerService : NotificationListenerService() {
 
         if (title.isNullOrBlank() && text.isNullOrBlank() && subText.isNullOrBlank()) return
 
-        val coordinator = Part2BridgeRegistry.coordinator ?: return
+        val cachedCoordinator = Part2BridgeRegistry.coordinator
         val incoming = IncomingNotification(
             notificationId = notification.key ?: "${pkg}_${notification.id}_${notification.postTime}",
             packageName = pkg,
@@ -43,6 +44,9 @@ class MoneflectNotificationListenerService : NotificationListenerService() {
         )
 
         serviceScope.launch {
+            val coordinator = cachedCoordinator
+                ?: (applicationContext as? MoneflectApp)?.container?.part2Coordinator
+                ?: return@launch
             coordinator.onNotificationPosted(incoming)
         }
     }

@@ -243,6 +243,8 @@ internal class FakeAccountDao : AccountDao {
     override suspend fun update(account: AccountEntity) { accounts[account.id] = account }
     override suspend fun getById(id: String): AccountEntity? = accounts[id]
     override fun observeActiveAccounts(): Flow<List<AccountEntity>> = MutableStateFlow(accounts.values.filter { !it.isArchived })
+
+    override fun observeAllAccounts(): Flow<List<AccountEntity>> = MutableStateFlow(accounts.values.toList())
     override suspend fun getAllAccounts(): List<AccountEntity> = accounts.values.toList()
     override fun observeTotalAssetAccountsBalanceMinor(): Flow<Long> = MutableStateFlow(0L)
     override fun observeTotalManualDebtMinor(): Flow<Long> = MutableStateFlow(0L)

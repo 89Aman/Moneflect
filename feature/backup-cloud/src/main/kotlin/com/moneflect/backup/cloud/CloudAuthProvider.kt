@@ -1,6 +1,9 @@
 package com.moneflect.backup.cloud
 
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.GoogleAuthProvider
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.tasks.await
 
 data class CloudUser(
     val uid: String,
@@ -20,6 +23,9 @@ interface CloudAuthProvider {
             ?: throw IllegalStateException("Cloud backup requires an authenticated user.")
     }
 
+    suspend fun signInWithGoogleIdToken(idToken: String): Result<CloudUser> =
+        Result.failure(UnsupportedOperationException("Google sign-in is not supported by this provider."))
+
     suspend fun disconnectAndRevoke(): Result<Unit>
 }
 
@@ -35,6 +41,27 @@ class FirebaseCloudAuthProvider(
             email = user.email,
             displayName = user.displayName,
         )
+    }
+
+    override suspend fun signInWithGoogleIdToken(idToken: String): Result<CloudUser> {
+        return try {
+            require(idToken.isNotBlank()) { "Google ID token must not be blank." }
+            val credential = GoogleAuthProvider.getCredential(idToken, null)
+            val authResult = firebaseAuthProvider().signInWithCredential(credential).await()
+            val user = authResult.user ?: firebaseAuthProvider().currentUser
+                ?: throw IllegalStateException("Firebase sign-in succeeded without a user.")
+            Result.success(
+                CloudUser(
+                    uid = user.uid,
+                    email = user.email,
+                    displayName = user.displayName,
+                ),
+            )
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
     }
 
     override suspend fun disconnectAndRevoke(): Result<Unit> = runCatching {

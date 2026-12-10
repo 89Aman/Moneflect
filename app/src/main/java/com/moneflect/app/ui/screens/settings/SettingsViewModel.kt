@@ -15,6 +15,7 @@ import com.moneflect.ota.OtaUpgradeState
 import com.moneflect.part2.connectors.saf.SafDocumentHandle
 import com.moneflect.part2.connectors.saf.SafImportKind
 import com.moneflect.part2.connectors.settings.SourceSettingsSnapshot
+import com.moneflect.part2.contracts.model.PermissionStatus
 import com.moneflect.part2.contracts.model.SourceType
 import com.moneflect.part2.localai.model.ModelDownloadState
 import kotlinx.coroutines.CoroutineDispatcher
@@ -41,6 +42,7 @@ private data class ExportUiSnapshot(
 
 private data class Part1SettingsSnapshot(
     val biometricLockEnabled: Boolean,
+    val biometricError: String?,
     val inactivityTimeoutMs: Long,
     val privacyScreenEnabled: Boolean,
     val export: ExportUiSnapshot,
@@ -53,6 +55,7 @@ private data class Part2UiSnapshot(
     val aiEnabled: Boolean = false,
     val aiWifiOnly: Boolean = true,
     val aiModelState: ModelDownloadState? = null,
+    val aiStatusMessage: String? = null,
 )
 
 class SettingsViewModel(
@@ -68,15 +71,20 @@ class SettingsViewModel(
 
     private val exportState = MutableStateFlow(ExportUiSnapshot())
     private val isSyncingSources = MutableStateFlow(false)
+    private val biometricError = MutableStateFlow<String?>(null)
+    private val localSyncMessage = MutableStateFlow<String?>(null)
+    private val aiStatusMessage = MutableStateFlow<String?>(null)
 
     private val part1Flow: Flow<Part1SettingsSnapshot> = combine(
         settingsRepository.observeBiometricLockEnabled(),
+        biometricError,
         settingsRepository.observeInactivityTimeoutMs(),
         settingsRepository.observePrivacyScreenEnabled(),
         exportState,
-    ) { biometricEnabled, timeoutMs, privacyScreenEnabled, export ->
+    ) { biometricEnabled, bioErr, timeoutMs, privacyScreenEnabled, export ->
         Part1SettingsSnapshot(
             biometricLockEnabled = biometricEnabled,
+            biometricError = bioErr,
             inactivityTimeoutMs = timeoutMs,
             privacyScreenEnabled = privacyScreenEnabled,
             export = export,
@@ -91,12 +99,20 @@ class SettingsViewModel(
         Triple(enabled, wifiOnly, modelState)
     }
 
+    private val syncMessageFlow: Flow<String?> = combine(
+        part2Coordinator?.lastSyncMessage ?: flowOf<String?>(null),
+        localSyncMessage,
+    ) { coordinatorMsg, localMsg ->
+        localMsg ?: coordinatorMsg
+    }
+
     private val part2Flow: Flow<Part2UiSnapshot> = combine(
         part2Coordinator?.sourceSnapshots ?: flowOf(emptyList()),
         isSyncingSources,
-        part2Coordinator?.lastSyncMessage ?: flowOf<String?>(null),
+        syncMessageFlow,
         part2AiFlow,
-    ) { snapshots, syncing, syncMessage, ai ->
+        aiStatusMessage,
+    ) { snapshots, syncing, syncMessage, ai, aiMsg ->
         Part2UiSnapshot(
             sources = snapshots.map { it.toSummary() },
             isSyncingSources = syncing,
@@ -104,6 +120,7 @@ class SettingsViewModel(
             aiEnabled = ai.first,
             aiWifiOnly = ai.second,
             aiModelState = ai.third,
+            aiStatusMessage = aiMsg,
         )
     }
 
@@ -122,6 +139,7 @@ class SettingsViewModel(
     ) { part1, part2, part3, backupSchedule ->
         SettingsUiState(
             biometricLockEnabled = part1.biometricLockEnabled,
+            biometricError = part1.biometricError,
             inactivityTimeoutMs = part1.inactivityTimeoutMs,
             privacyScreenEnabled = part1.privacyScreenEnabled,
             isDatabaseEncrypted = isDatabaseEncrypted,
@@ -136,6 +154,7 @@ class SettingsViewModel(
             aiEnabled = part2.aiEnabled,
             aiWifiOnly = part2.aiWifiOnly,
             aiModelState = part2.aiModelState,
+            aiStatusMessage = part2.aiStatusMessage,
             cloudBackupStatus = part3,
             backupSchedule = backupSchedule,
         )
@@ -164,10 +183,19 @@ class SettingsViewModel(
     }
 
     fun setBiometricLockEnabled(enabled: Boolean) {
+        biometricError.value = null
         viewModelScope.launch {
             settingsRepository.setBiometricLockEnabled(enabled)
             biometricLockManager?.setLockEnabled(enabled)
         }
+    }
+
+    fun reportBiometricUnavailable() {
+        biometricError.value = "Set up a screen lock or fingerprint in Android Settings first."
+    }
+
+    fun clearBiometricError() {
+        biometricError.value = null
     }
 
     fun setInactivityTimeoutMs(timeoutMs: Long) {
@@ -217,11 +245,41 @@ class SettingsViewModel(
         exportState.update { it.copy(lastExport = null, exportError = null) }
     }
 
-    fun toggleDataSource(sourceType: SourceType, enabled: Boolean) {
+    fun toggleDataSource(
+        sourceType: SourceType,
+        enabled: Boolean,
+        permissionStatus: PermissionStatus = if (enabled) PermissionStatus.GRANTED else PermissionStatus.NOT_REQUESTED,
+    ) {
         val coordinator = part2Coordinator ?: return
         viewModelScope.launch {
-            coordinator.setSourceEnabled(sourceType = sourceType, enabled = enabled)
+            coordinator.setSourceEnabled(
+                sourceType = sourceType,
+                enabled = enabled,
+                permissionStatus = permissionStatus,
+            )
         }
+    }
+
+    fun syncNotificationPermission(isGranted: Boolean) {
+        val coordinator = part2Coordinator ?: return
+        viewModelScope.launch {
+            val notificationSnapshot = coordinator.sourceSnapshots.value
+                .firstOrNull { it.sourceType == SourceType.NOTIFICATION }
+                ?: return@launch
+            if (!notificationSnapshot.isEnabled) return@launch
+            val targetStatus = if (isGranted) PermissionStatus.GRANTED else PermissionStatus.DENIED
+            if (notificationSnapshot.permissionStatus != targetStatus) {
+                coordinator.setSourceEnabled(
+                    sourceType = SourceType.NOTIFICATION,
+                    enabled = true,
+                    permissionStatus = targetStatus,
+                )
+            }
+        }
+    }
+
+    fun setSyncStatusMessage(message: String?) {
+        localSyncMessage.value = message
     }
 
     fun syncDataSource(sourceType: SourceType) {
@@ -292,6 +350,11 @@ class SettingsViewModel(
                         ),
                     )
                 }
+                localSyncMessage.value = null
+            } catch (t: Throwable) {
+                val fallbackName = displayName.ifBlank { "file" }
+                localSyncMessage.value = t.message?.takeIf { it.isNotBlank() }
+                    ?: "Unable to import $fallbackName. Check that it is a valid, unencrypted file."
             } finally {
                 isSyncingSources.value = false
             }
@@ -299,6 +362,7 @@ class SettingsViewModel(
     }
 
     fun clearSyncStatusMessage() {
+        localSyncMessage.value = null
         part2Coordinator?.clearSyncMessage()
     }
 
@@ -317,8 +381,22 @@ class SettingsViewModel(
     fun importAiModel(uri: String, displayName: String? = null) {
         val coordinator = part2Coordinator ?: return
         viewModelScope.launch {
-            coordinator.importAiModelFromUri(uri = uri, displayName = displayName)
+            aiStatusMessage.value = null
+            val imported = try {
+                coordinator.importAiModelFromUri(uri = uri, displayName = displayName)
+            } catch (_: Throwable) {
+                false
+            }
+            aiStatusMessage.value = if (imported) {
+                "On-device AI model imported and ready."
+            } else {
+                "Could not import AI model. Select a valid .litertlm file."
+            }
         }
+    }
+
+    fun clearAiStatusMessage() {
+        aiStatusMessage.value = null
     }
 
     fun cancelAiModelDownload() {
@@ -336,6 +414,13 @@ class SettingsViewModel(
         val coordinator = part3Coordinator ?: return
         viewModelScope.launch {
             coordinator.refreshStatus()
+        }
+    }
+
+    fun signInWithGoogleIdToken(idToken: String) {
+        val coordinator = part3Coordinator ?: return
+        viewModelScope.launch {
+            coordinator.signInWithGoogleIdToken(idToken)
         }
     }
 

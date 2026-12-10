@@ -35,74 +35,116 @@ class AppContainer(context: Context) {
             }
         }
 
+    @Volatile
+    private var _accountRepository: AccountRepository? = null
+
+    @Volatile
+    private var _transactionRepository: TransactionRepository? = null
+
+    @Volatile
+    private var _creditCardRepository: CreditCardRepository? = null
+
+    @Volatile
+    private var _fixedDepositRepository: FixedDepositRepository? = null
+
+    @Volatile
+    private var _cibilRepository: CibilRepository? = null
+
+    @Volatile
+    private var _insightsRepository: InsightsRepository? = null
+
+    @Volatile
+    private var _settingsRepository: SettingsRepository? = null
+
+    @Volatile
+    private var _localExportRepository: LocalExportRepository? = null
+
     fun closeDatabase() {
         synchronized(dbLock) {
             _database?.close()
             _database = null
+            _accountRepository = null
+            _transactionRepository = null
+            _creditCardRepository = null
+            _fixedDepositRepository = null
+            _cibilRepository = null
+            _insightsRepository = null
+            _settingsRepository = null
+            _localExportRepository = null
         }
     }
 
     fun reopenDatabase(): MoneflectDatabase = database
 
-    val accountRepository: AccountRepository by lazy {
-        AccountRepository(
-            accountDao = database.accountDao(),
-            auditEventDao = database.auditEventDao(),
-        )
-    }
+    val accountRepository: AccountRepository
+        get() = _accountRepository ?: synchronized(dbLock) {
+            _accountRepository ?: AccountRepository(
+                accountDao = database.accountDao(),
+                auditEventDao = database.auditEventDao(),
+            ).also { _accountRepository = it }
+        }
 
-    val transactionRepository: TransactionRepository by lazy {
-        TransactionRepository(
-            transactionDao = database.transactionDao(),
-            auditEventDao = database.auditEventDao(),
-            merchantRuleDao = database.merchantRuleDao(),
-        )
-    }
+    val transactionRepository: TransactionRepository
+        get() = _transactionRepository ?: synchronized(dbLock) {
+            _transactionRepository ?: TransactionRepository(
+                transactionDao = database.transactionDao(),
+                auditEventDao = database.auditEventDao(),
+                merchantRuleDao = database.merchantRuleDao(),
+            ).also { _transactionRepository = it }
+        }
 
-    val creditCardRepository: CreditCardRepository by lazy {
-        CreditCardRepository(
-            creditCardDao = database.creditCardDao(),
-            auditEventDao = database.auditEventDao(),
-        )
-    }
+    val creditCardRepository: CreditCardRepository
+        get() = _creditCardRepository ?: synchronized(dbLock) {
+            _creditCardRepository ?: CreditCardRepository(
+                creditCardDao = database.creditCardDao(),
+                auditEventDao = database.auditEventDao(),
+            ).also { _creditCardRepository = it }
+        }
 
-    val fixedDepositRepository: FixedDepositRepository by lazy {
-        FixedDepositRepository(
-            fixedDepositDao = database.fixedDepositDao(),
-            auditEventDao = database.auditEventDao(),
-        )
-    }
+    val fixedDepositRepository: FixedDepositRepository
+        get() = _fixedDepositRepository ?: synchronized(dbLock) {
+            _fixedDepositRepository ?: FixedDepositRepository(
+                fixedDepositDao = database.fixedDepositDao(),
+                auditEventDao = database.auditEventDao(),
+            ).also { _fixedDepositRepository = it }
+        }
 
-    val cibilRepository: CibilRepository by lazy {
-        CibilRepository(
-            cibilSnapshotDao = database.cibilSnapshotDao(),
-            auditEventDao = database.auditEventDao(),
-        )
-    }
+    val cibilRepository: CibilRepository
+        get() = _cibilRepository ?: synchronized(dbLock) {
+            _cibilRepository ?: CibilRepository(
+                cibilSnapshotDao = database.cibilSnapshotDao(),
+                auditEventDao = database.auditEventDao(),
+            ).also { _cibilRepository = it }
+        }
 
-    val insightsRepository: InsightsRepository by lazy {
-        InsightsRepository(insightsDao = database.insightsDao())
-    }
+    val insightsRepository: InsightsRepository
+        get() = _insightsRepository ?: synchronized(dbLock) {
+            _insightsRepository ?: InsightsRepository(
+                insightsDao = database.insightsDao(),
+            ).also { _insightsRepository = it }
+        }
 
-    val settingsRepository: SettingsRepository by lazy {
-        SettingsRepository(
-            appSettingDao = database.appSettingDao(),
-            auditEventDao = database.auditEventDao(),
-        )
-    }
+    val settingsRepository: SettingsRepository
+        get() = _settingsRepository ?: synchronized(dbLock) {
+            _settingsRepository ?: SettingsRepository(
+                appSettingDao = database.appSettingDao(),
+                auditEventDao = database.auditEventDao(),
+            ).also { _settingsRepository = it }
+        }
 
-    val localExportRepository: LocalExportRepository by lazy {
-        LocalExportRepository(
-            accountDao = database.accountDao(),
-            transactionDao = database.transactionDao(),
-            categoryDao = database.categoryDao(),
-            creditCardDao = database.creditCardDao(),
-            fixedDepositDao = database.fixedDepositDao(),
-            cibilSnapshotDao = database.cibilSnapshotDao(),
-            budgetDao = database.budgetDao(),
-            auditEventDao = database.auditEventDao(),
-        )
-    }
+    val localExportRepository: LocalExportRepository
+        get() = _localExportRepository ?: synchronized(dbLock) {
+            _localExportRepository ?: LocalExportRepository(
+                accountDao = database.accountDao(),
+                transactionDao = database.transactionDao(),
+                categoryDao = database.categoryDao(),
+                creditCardDao = database.creditCardDao(),
+                fixedDepositDao = database.fixedDepositDao(),
+                cibilSnapshotDao = database.cibilSnapshotDao(),
+                budgetDao = database.budgetDao(),
+                auditEventDao = database.auditEventDao(),
+            ).also { _localExportRepository = it }
+        }
 
     val biometricLockManager: BiometricLockManager by lazy {
         BiometricLockManager()

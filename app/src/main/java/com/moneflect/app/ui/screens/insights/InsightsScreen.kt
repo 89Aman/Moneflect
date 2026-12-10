@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -385,14 +386,15 @@ private fun MonthlyCashflowCard(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
                 ) {
                     uiState.monthlyCashflow.forEach { point ->
                         Text(
                             text = point.shortLabel,
                             style = MaterialTheme.typography.labelSmall,
                             color = extendedColors.mutedText,
+                            textAlign = TextAlign.Center,
                             maxLines = 1,
+                            modifier = Modifier.weight(1f),
                         )
                     }
                 }

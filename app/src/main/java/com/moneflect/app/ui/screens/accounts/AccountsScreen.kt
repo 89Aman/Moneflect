@@ -108,6 +108,7 @@ fun AccountsScreen(
     var editingAccount by remember { mutableStateOf<AccountEntity?>(null) }
     var showAccountDialog by remember { mutableStateOf(false) }
     var confirmingBalanceAccount by remember { mutableStateOf<AccountEntity?>(null) }
+    var accountPendingArchive by remember { mutableStateOf<AccountEntity?>(null) }
 
     var editingCard by remember { mutableStateOf<CreditCardEntity?>(null) }
     var showCardDialog by remember { mutableStateOf(false) }
@@ -162,7 +163,7 @@ fun AccountsScreen(
                     showAccountDialog = true
                 },
                 onConfirmBalance = { confirmingBalanceAccount = it },
-                onDeleteAccount = { viewModel.deleteAccount(it.id) },
+                onDeleteAccount = { accountPendingArchive = it },
             )
 
             AccountsSection.CREDIT_CARDS -> CreditCardsSection(
@@ -240,6 +241,27 @@ fun AccountsScreen(
                     confidence = confidence,
                 )
                 confirmingBalanceAccount = null
+            },
+        )
+    }
+
+    accountPendingArchive?.let { account ->
+        AlertDialog(
+            onDismissRequest = { accountPendingArchive = null },
+            title = { Text("Archive Account") },
+            text = {
+                Text("Archive \"${account.nickname}\"? Its historical transactions will be preserved.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteAccount(account.id)
+                        accountPendingArchive = null
+                    },
+                ) { Text("Archive") }
+            },
+            dismissButton = {
+                TextButton(onClick = { accountPendingArchive = null }) { Text("Cancel") }
             },
         )
     }
@@ -1786,6 +1808,7 @@ private fun AccountEditorDialog(
     var confirmedText by remember(existing) {
         mutableStateOf(existing?.confirmedBalanceMinor?.let { (it / 100.0).toString() } ?: "")
     }
+    var errorText by remember(existing) { mutableStateOf<String?>(null) }
     val types = listOf(
         AccountTypes.BANK_SAVINGS,
         AccountTypes.BANK_CURRENT,
@@ -1805,14 +1828,20 @@ private fun AccountEditorDialog(
             ) {
                 OutlinedTextField(
                     value = nickname,
-                    onValueChange = { nickname = it },
+                    onValueChange = {
+                        nickname = it
+                        errorText = null
+                    },
                     label = { Text("Account Nickname") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = bank,
-                    onValueChange = { bank = it },
+                    onValueChange = {
+                        bank = it
+                        errorText = null
+                    },
                     label = { Text("Bank or Provider") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -1838,7 +1867,10 @@ private fun AccountEditorDialog(
                 }
                 OutlinedTextField(
                     value = openingText,
-                    onValueChange = { openingText = it },
+                    onValueChange = {
+                        openingText = it
+                        errorText = null
+                    },
                     label = { Text("Opening Balance (₹)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
@@ -1846,19 +1878,49 @@ private fun AccountEditorDialog(
                 )
                 OutlinedTextField(
                     value = confirmedText,
-                    onValueChange = { confirmedText = it },
+                    onValueChange = {
+                        confirmedText = it
+                        errorText = null
+                    },
                     label = { Text("Confirmed Balance (optional, ₹)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                errorText?.let { msg ->
+                    Text(
+                        text = msg,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
         },
         confirmButton = {
             Button(
                 onClick = {
-                    val openingMinor = parseMajorToMinor(openingText) ?: 0L
-                    val confirmedMinor = parseMajorToMinor(confirmedText)
+                    if (nickname.trim().isEmpty()) {
+                        errorText = "Account nickname is required."
+                        return@Button
+                    }
+                    if (bank.trim().isEmpty()) {
+                        errorText = "Bank or provider is required."
+                        return@Button
+                    }
+                    val openingMinor = parseMajorToMinor(openingText)
+                    if (openingMinor == null) {
+                        errorText = "Enter a valid opening balance."
+                        return@Button
+                    }
+                    val confirmedMinor = if (confirmedText.isBlank()) {
+                        null
+                    } else {
+                        parseMajorToMinor(confirmedText) ?: run {
+                            errorText = "Enter a valid confirmed balance."
+                            return@Button
+                        }
+                    }
+                    errorText = null
                     onSave(nickname, bank, accountType, maskedId, openingMinor, confirmedMinor)
                 },
             ) { Text("Save") }
@@ -1878,6 +1940,7 @@ private fun ConfirmBalanceDialog(
     val initialMinor = account.confirmedBalanceMinor ?: account.calculatedBalanceMinor
     var amountText by remember(account) { mutableStateOf((initialMinor / 100.0).toString()) }
     var confidence by remember { mutableStateOf(BalanceConfidenceLevel.CONFIRMED) }
+    var errorText by remember(account) { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1886,7 +1949,10 @@ private fun ConfirmBalanceDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = amountText,
-                    onValueChange = { amountText = it },
+                    onValueChange = {
+                        amountText = it
+                        errorText = null
+                    },
                     label = { Text("Verified Balance (₹)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
@@ -1904,12 +1970,24 @@ private fun ConfirmBalanceDialog(
                         label = { Text("Statement") },
                     )
                 }
+                errorText?.let { msg ->
+                    Text(
+                        text = msg,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
         },
         confirmButton = {
             Button(
                 onClick = {
-                    val minor = parseMajorToMinor(amountText) ?: return@Button
+                    val minor = parseMajorToMinor(amountText)
+                    if (minor == null) {
+                        errorText = "Enter a valid balance amount."
+                        return@Button
+                    }
+                    errorText = null
                     onConfirm(minor, confidence)
                 },
             ) { Text("Confirm") }
@@ -1935,6 +2013,7 @@ private fun CreditCardEditorDialog(
     var outstandingText by remember(existing) {
         mutableStateOf(existing?.let { (it.currentOutstandingMinor / 100.0).toString() } ?: "0")
     }
+    var errorText by remember(existing) { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1946,14 +2025,20 @@ private fun CreditCardEditorDialog(
             ) {
                 OutlinedTextField(
                     value = issuer,
-                    onValueChange = { issuer = it },
+                    onValueChange = {
+                        issuer = it
+                        errorText = null
+                    },
                     label = { Text("Issuer (e.g. HDFC, ICICI)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = nickname,
-                    onValueChange = { nickname = it },
+                    onValueChange = {
+                        nickname = it
+                        errorText = null
+                    },
                     label = { Text("Card Nickname") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -1967,7 +2052,10 @@ private fun CreditCardEditorDialog(
                 )
                 OutlinedTextField(
                     value = limitText,
-                    onValueChange = { limitText = it },
+                    onValueChange = {
+                        limitText = it
+                        errorText = null
+                    },
                     label = { Text("Credit Limit (₹)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
@@ -1975,19 +2063,46 @@ private fun CreditCardEditorDialog(
                 )
                 OutlinedTextField(
                     value = outstandingText,
-                    onValueChange = { outstandingText = it },
+                    onValueChange = {
+                        outstandingText = it
+                        errorText = null
+                    },
                     label = { Text("Current Outstanding (₹)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                errorText?.let { msg ->
+                    Text(
+                        text = msg,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
         },
         confirmButton = {
             Button(
                 onClick = {
-                    val limitMinor = parseMajorToMinor(limitText) ?: 0L
-                    val outMinor = parseMajorToMinor(outstandingText) ?: 0L
+                    if (issuer.trim().isEmpty()) {
+                        errorText = "Card issuer is required."
+                        return@Button
+                    }
+                    if (nickname.trim().isEmpty()) {
+                        errorText = "Card nickname is required."
+                        return@Button
+                    }
+                    val limitMinor = parseMajorToMinor(limitText)
+                    if (limitMinor == null || limitMinor <= 0L) {
+                        errorText = "Credit limit must be greater than zero."
+                        return@Button
+                    }
+                    val outMinor = parseMajorToMinor(outstandingText)
+                    if (outMinor == null || outMinor < 0L) {
+                        errorText = "Enter a valid non-negative outstanding balance."
+                        return@Button
+                    }
+                    errorText = null
                     onSave(issuer, nickname, maskedId, limitMinor, outMinor)
                 },
             ) { Text("Save") }
@@ -2007,6 +2122,7 @@ private fun AddStatementDialog(
     var balanceText by remember { mutableStateOf((card.currentOutstandingMinor / 100.0).toString()) }
     var minDueText by remember { mutableStateOf("") }
     var dueInDaysText by remember { mutableStateOf("18") }
+    var errorText by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -2015,7 +2131,10 @@ private fun AddStatementDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = balanceText,
-                    onValueChange = { balanceText = it },
+                    onValueChange = {
+                        balanceText = it
+                        errorText = null
+                    },
                     label = { Text("Statement Balance (₹)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
@@ -2023,7 +2142,10 @@ private fun AddStatementDialog(
                 )
                 OutlinedTextField(
                     value = minDueText,
-                    onValueChange = { minDueText = it },
+                    onValueChange = {
+                        minDueText = it
+                        errorText = null
+                    },
                     label = { Text("Minimum Due (₹)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
@@ -2031,20 +2153,51 @@ private fun AddStatementDialog(
                 )
                 OutlinedTextField(
                     value = dueInDaysText,
-                    onValueChange = { dueInDaysText = it },
+                    onValueChange = {
+                        dueInDaysText = it
+                        errorText = null
+                    },
                     label = { Text("Due in Days") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                errorText?.let { msg ->
+                    Text(
+                        text = msg,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
         },
         confirmButton = {
             Button(
                 onClick = {
-                    val bal = parseMajorToMinor(balanceText) ?: 0L
-                    val min = parseMajorToMinor(minDueText) ?: (bal / 20L)
-                    val days = dueInDaysText.toIntOrNull()?.coerceAtLeast(0) ?: 15
+                    val bal = parseMajorToMinor(balanceText)
+                    if (bal == null || bal < 0L) {
+                        errorText = "Enter a valid non-negative statement balance."
+                        return@Button
+                    }
+                    val min = if (minDueText.isBlank()) {
+                        bal / 20L
+                    } else {
+                        parseMajorToMinor(minDueText)
+                    }
+                    if (min == null || min < 0L) {
+                        errorText = "Enter a valid non-negative minimum due."
+                        return@Button
+                    }
+                    if (min > bal) {
+                        errorText = "Minimum due cannot exceed statement balance."
+                        return@Button
+                    }
+                    val days = dueInDaysText.trim().toIntOrNull()
+                    if (days == null || days < 0) {
+                        errorText = "Enter a valid non-negative number of days."
+                        return@Button
+                    }
+                    errorText = null
                     onSave(bal, min, days)
                 },
             ) { Text("Save") }
@@ -2175,6 +2328,7 @@ private fun FixedDepositEditorDialog(
     var receivingAccountId by remember(existing) {
         mutableStateOf(existing?.receivingAccountId ?: bankAccounts.firstOrNull()?.id)
     }
+    var errorText by remember(existing) { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -2186,7 +2340,10 @@ private fun FixedDepositEditorDialog(
             ) {
                 OutlinedTextField(
                     value = bank,
-                    onValueChange = { bank = it },
+                    onValueChange = {
+                        bank = it
+                        errorText = null
+                    },
                     label = { Text("Bank / Institution") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -2200,7 +2357,10 @@ private fun FixedDepositEditorDialog(
                 )
                 OutlinedTextField(
                     value = principalText,
-                    onValueChange = { principalText = it },
+                    onValueChange = {
+                        principalText = it
+                        errorText = null
+                    },
                     label = { Text("Principal (₹)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
@@ -2208,7 +2368,10 @@ private fun FixedDepositEditorDialog(
                 )
                 OutlinedTextField(
                     value = rateText,
-                    onValueChange = { rateText = it },
+                    onValueChange = {
+                        rateText = it
+                        errorText = null
+                    },
                     label = { Text("Annual Interest Rate (%)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
@@ -2216,7 +2379,10 @@ private fun FixedDepositEditorDialog(
                 )
                 OutlinedTextField(
                     value = tenureText,
-                    onValueChange = { tenureText = it },
+                    onValueChange = {
+                        tenureText = it
+                        errorText = null
+                    },
                     label = { Text("Tenure (Days)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
@@ -2260,14 +2426,39 @@ private fun FixedDepositEditorDialog(
                         }
                     }
                 }
+                errorText?.let { msg ->
+                    Text(
+                        text = msg,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
         },
         confirmButton = {
             Button(
                 onClick = {
-                    val principal = parseMajorToMinor(principalText) ?: 0L
-                    val rateBps = ((rateText.toDoubleOrNull() ?: 0.0) * 100.0).roundToInt()
-                    val tenure = tenureText.toIntOrNull() ?: 365
+                    if (bank.trim().isEmpty()) {
+                        errorText = "Bank or institution name is required."
+                        return@Button
+                    }
+                    val principal = parseMajorToMinor(principalText)
+                    if (principal == null || principal <= 0L) {
+                        errorText = "Principal must be greater than zero."
+                        return@Button
+                    }
+                    val rate = rateText.trim().toDoubleOrNull()
+                    if (rate == null || rate < 0.0) {
+                        errorText = "Enter a valid non-negative interest rate."
+                        return@Button
+                    }
+                    val tenure = tenureText.trim().toIntOrNull()
+                    if (tenure == null || tenure <= 0) {
+                        errorText = "Tenure must be at least 1 day."
+                        return@Button
+                    }
+                    errorText = null
+                    val rateBps = (rate * 100.0).roundToInt()
                     onSave(
                         bank,
                         nickname.ifBlank { null },
@@ -2301,6 +2492,7 @@ private fun MarkFdMaturedDialog(
     var receivingAccountId by remember(fdUi) {
         mutableStateOf(fdUi.entity.receivingAccountId ?: bankAccounts.firstOrNull()?.id)
     }
+    var errorText by remember(fdUi) { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -2314,7 +2506,10 @@ private fun MarkFdMaturedDialog(
                 )
                 OutlinedTextField(
                     value = interestText,
-                    onValueChange = { interestText = it },
+                    onValueChange = {
+                        interestText = it
+                        errorText = null
+                    },
                     label = { Text("Actual Interest Earned (₹)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
@@ -2335,12 +2530,24 @@ private fun MarkFdMaturedDialog(
                         }
                     }
                 }
+                errorText?.let { msg ->
+                    Text(
+                        text = msg,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
         },
         confirmButton = {
             Button(
                 onClick = {
-                    val interest = parseMajorToMinor(interestText) ?: 0L
+                    val interest = parseMajorToMinor(interestText)
+                    if (interest == null || interest < 0L) {
+                        errorText = "Enter a valid non-negative interest amount."
+                        return@Button
+                    }
+                    errorText = null
                     onConfirm(interest, receivingAccountId)
                 },
             ) { Text("Mark Matured") }

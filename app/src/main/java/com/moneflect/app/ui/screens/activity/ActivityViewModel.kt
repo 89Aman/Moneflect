@@ -240,6 +240,16 @@ class ActivityViewModel(
         }
 
         val typeOption = ManualTransactionTypeOption.fromCode(draft.transactionType)
+        if (typeOption.usesCreditCard && draft.creditCardId == null) {
+            editorDraftFlow.value = draft.copy(errorMessage = "Select a credit card.")
+            return
+        }
+        if (typeOption.requiresCounterparty &&
+            (draft.counterpartyAccountId == null || draft.counterpartyAccountId == draft.accountId)
+        ) {
+            editorDraftFlow.value = draft.copy(errorMessage = "Select a different destination account.")
+            return
+        }
         val direction = directionForType(draft.transactionType, typeOption.defaultDirection)
         val currency = uiState.value.accounts
             .firstOrNull { it.id == draft.accountId }
@@ -247,61 +257,65 @@ class ActivityViewModel(
             ?: "INR"
 
         viewModelScope.launch {
-            val now = clockMs()
-            val editingId = draft.editingId
-            if (editingId == null) {
-                val entity = TransactionEntity(
-                    id = UUID.randomUUID().toString(),
-                    amountMinor = parsedAmountMinor,
-                    currency = currency,
-                    direction = direction,
-                    transactionType = draft.transactionType,
-                    merchantOrDescription = merchant,
-                    categoryId = draft.categoryId,
-                    accountId = draft.accountId,
-                    counterpartyAccountId = draft.counterpartyAccountId,
-                    creditCardId = draft.creditCardId,
-                    transactionDate = draft.transactionDateMillis.takeIf { it > 0L } ?: now,
-                    sourceType = TransactionSourceTypes.MANUAL,
-                    categorizationState = CategorizationStates.USER_CONFIRMED,
-                    reconciliationState = draft.reconciliationState,
-                    notes = draft.notes.trim().takeIf { it.isNotEmpty() },
-                    isRecurring = draft.isRecurring,
-                    isDeleted = false,
-                    createdAt = now,
-                    updatedAt = now,
-                )
-                transactionRepository.createTransaction(entity)
-                editorDraftFlow.value = null
-                feedbackFlow.value = "Transaction added"
-            } else {
-                val existing = transactionRepository.getById(editingId)
-                if (existing == null) {
-                    editorDraftFlow.value = draft.copy(errorMessage = "Transaction no longer exists.")
-                    return@launch
+            runCatching {
+                val now = clockMs()
+                val editingId = draft.editingId
+                if (editingId == null) {
+                    val entity = TransactionEntity(
+                        id = UUID.randomUUID().toString(),
+                        amountMinor = parsedAmountMinor,
+                        currency = currency,
+                        direction = direction,
+                        transactionType = draft.transactionType,
+                        merchantOrDescription = merchant,
+                        categoryId = draft.categoryId,
+                        accountId = draft.accountId,
+                        counterpartyAccountId = draft.counterpartyAccountId,
+                        creditCardId = draft.creditCardId,
+                        transactionDate = draft.transactionDateMillis.takeIf { it > 0L } ?: now,
+                        sourceType = TransactionSourceTypes.MANUAL,
+                        categorizationState = CategorizationStates.USER_CONFIRMED,
+                        reconciliationState = draft.reconciliationState,
+                        notes = draft.notes.trim().takeIf { it.isNotEmpty() },
+                        isRecurring = draft.isRecurring,
+                        isDeleted = false,
+                        createdAt = now,
+                        updatedAt = now,
+                    )
+                    transactionRepository.createTransaction(entity)
+                    editorDraftFlow.value = null
+                    feedbackFlow.value = "Transaction added"
+                } else {
+                    val existing = transactionRepository.getById(editingId)
+                    if (existing == null) {
+                        editorDraftFlow.value = draft.copy(errorMessage = "Transaction no longer exists.")
+                        return@runCatching
+                    }
+                    val updated = existing.copy(
+                        amountMinor = parsedAmountMinor,
+                        currency = currency,
+                        direction = direction,
+                        transactionType = draft.transactionType,
+                        merchantOrDescription = merchant,
+                        categoryId = draft.categoryId,
+                        accountId = draft.accountId,
+                        counterpartyAccountId = draft.counterpartyAccountId,
+                        creditCardId = draft.creditCardId,
+                        transactionDate = draft.transactionDateMillis.takeIf { it > 0L } ?: existing.transactionDate,
+                        categorizationState = CategorizationStates.USER_CONFIRMED,
+                        reconciliationState = draft.reconciliationState,
+                        notes = draft.notes.trim().takeIf { it.isNotEmpty() },
+                        isRecurring = draft.isRecurring,
+                    )
+                    transactionRepository.updateTransaction(
+                        updated = updated,
+                        reason = draft.auditReason.trim().takeIf { it.isNotEmpty() },
+                    )
+                    editorDraftFlow.value = null
+                    feedbackFlow.value = "Transaction updated"
                 }
-                val updated = existing.copy(
-                    amountMinor = parsedAmountMinor,
-                    currency = currency,
-                    direction = direction,
-                    transactionType = draft.transactionType,
-                    merchantOrDescription = merchant,
-                    categoryId = draft.categoryId,
-                    accountId = draft.accountId,
-                    counterpartyAccountId = draft.counterpartyAccountId,
-                    creditCardId = draft.creditCardId,
-                    transactionDate = draft.transactionDateMillis.takeIf { it > 0L } ?: existing.transactionDate,
-                    categorizationState = CategorizationStates.USER_CONFIRMED,
-                    reconciliationState = draft.reconciliationState,
-                    notes = draft.notes.trim().takeIf { it.isNotEmpty() },
-                    isRecurring = draft.isRecurring,
-                )
-                transactionRepository.updateTransaction(
-                    updated = updated,
-                    reason = draft.auditReason.trim().takeIf { it.isNotEmpty() },
-                )
-                editorDraftFlow.value = null
-                feedbackFlow.value = "Transaction updated"
+            }.onFailure { err ->
+                feedbackFlow.value = err.message ?: "Could not save transaction."
             }
         }
     }
@@ -312,26 +326,34 @@ class ActivityViewModel(
         rememberMerchantRule: Boolean = false,
     ) {
         viewModelScope.launch {
-            transactionRepository.overrideCategory(
-                transactionId = transactionId,
-                newCategoryId = categoryId,
-                rememberMerchantRule = rememberMerchantRule,
-                reason = "Confirmed in Activity",
-            )
-            feedbackFlow.value = "Category confirmed"
+            runCatching {
+                transactionRepository.overrideCategory(
+                    transactionId = transactionId,
+                    newCategoryId = categoryId,
+                    rememberMerchantRule = rememberMerchantRule,
+                    reason = "Confirmed in Activity",
+                )
+                feedbackFlow.value = "Category confirmed"
+            }.onFailure { err ->
+                feedbackFlow.value = err.message ?: "Could not confirm category."
+            }
         }
     }
 
     fun softDeleteTransaction(transactionId: String, reason: String? = null) {
         viewModelScope.launch {
-            transactionRepository.softDeleteTransaction(
-                transactionId = transactionId,
-                reason = reason?.trim()?.takeIf { it.isNotEmpty() },
-            )
-            if (editorDraftFlow.value?.editingId == transactionId) {
-                editorDraftFlow.value = null
+            runCatching {
+                transactionRepository.softDeleteTransaction(
+                    transactionId = transactionId,
+                    reason = reason?.trim()?.takeIf { it.isNotEmpty() },
+                )
+                if (editorDraftFlow.value?.editingId == transactionId) {
+                    editorDraftFlow.value = null
+                }
+                feedbackFlow.value = "Transaction deleted"
+            }.onFailure { err ->
+                feedbackFlow.value = err.message ?: "Could not delete transaction."
             }
-            feedbackFlow.value = "Transaction deleted"
         }
     }
 

@@ -189,6 +189,8 @@ class ActivityViewModelTest {
                     amountInput = "1250.50",
                     merchantOrDescription = "Test ${option.label}",
                     accountId = "acct_hdfc",
+                    counterpartyAccountId = if (option.requiresCounterparty) "acct_cash" else null,
+                    creditCardId = if (option.usesCreditCard) "cc_hdfc" else null,
                 )
             }
             viewModel.saveDraft()

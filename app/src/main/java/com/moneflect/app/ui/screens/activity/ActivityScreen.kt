@@ -62,6 +62,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.moneflect.app.data.local.entity.AccountEntity
 import com.moneflect.app.data.local.entity.CategoryEntity
 import com.moneflect.app.data.local.entity.CreditCardEntity
+import com.moneflect.app.data.local.entity.DefaultCategories
 import com.moneflect.app.data.local.entity.ReconciliationStates
 import com.moneflect.app.data.local.entity.TransactionDirections
 import com.moneflect.app.data.local.entity.TransactionEntity
@@ -106,6 +107,12 @@ fun ActivityScreen(
         onUpdateDraft = viewModel::updateDraft,
         onSelectDraftType = viewModel::selectDraftType,
         onSaveDraft = viewModel::saveDraft,
+        onConfirmCategory = { tx ->
+            viewModel.confirmTransactionCategory(
+                transactionId = tx.id,
+                categoryId = tx.categoryId ?: DefaultCategories.OTHER,
+            )
+        },
         onSoftDelete = viewModel::softDeleteTransaction,
         onClearFeedback = viewModel::clearFeedback,
         modifier = modifier,
@@ -130,6 +137,7 @@ fun ActivityScreenContent(
     onUpdateDraft: ((TransactionEditorDraft) -> TransactionEditorDraft) -> Unit,
     onSelectDraftType: (String) -> Unit,
     onSaveDraft: () -> Unit,
+    onConfirmCategory: (TransactionEntity) -> Unit,
     onSoftDelete: (String, String?) -> Unit,
     onClearFeedback: () -> Unit,
     modifier: Modifier = Modifier,
@@ -325,6 +333,7 @@ fun ActivityScreenContent(
                         TransactionLedgerCard(
                             row = row,
                             onClick = { onOpenEdit(row.entity) },
+                            onConfirmCategory = { onConfirmCategory(row.entity) },
                             modifier = if (reducedMotion) Modifier else Modifier.animateItem(),
                         )
                     }
@@ -370,6 +379,7 @@ fun ActivityScreenContent(
 private fun TransactionLedgerCard(
     row: ActivityTransactionRowUi,
     onClick: () -> Unit,
+    onConfirmCategory: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val extended = MoneflectThemeTokens.extendedColors
@@ -477,6 +487,19 @@ private fun TransactionLedgerCard(
                 StatusBadge(label = row.reconciliationLabel, tone = reconciliationTone)
                 if (row.needsReview) {
                     StatusBadge(label = "Needs review", tone = BadgeTone.WARNING)
+                    Surface(
+                        onClick = onConfirmCategory,
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                    ) {
+                        Text(
+                            text = "Confirm",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
                 }
             }
         }
@@ -685,7 +708,18 @@ private fun TransactionEditorSheet(
             FilterChipRow(
                 options = accounts.map { FilterChipOption(value = it.id, label = it.nickname) },
                 selectedValue = draft.accountId,
-                onSelect = { acctId -> onUpdateDraft { it.copy(accountId = acctId) } },
+                onSelect = { acctId ->
+                    onUpdateDraft {
+                        it.copy(
+                            accountId = acctId,
+                            counterpartyAccountId = if (it.counterpartyAccountId == acctId) {
+                                null
+                            } else {
+                                it.counterpartyAccountId
+                            },
+                        )
+                    }
+                },
             )
         }
 

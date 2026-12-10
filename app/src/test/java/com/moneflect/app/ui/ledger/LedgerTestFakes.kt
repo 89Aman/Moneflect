@@ -62,6 +62,7 @@ internal class ReactiveFakeAccountDao : AccountDao {
     override suspend fun getById(id: String): AccountEntity? = store[id]
 
     override fun observeActiveAccounts(): Flow<List<AccountEntity>> = flow
+    override fun observeAllAccounts(): Flow<List<AccountEntity>> = flow
 
     override suspend fun getAllAccounts(): List<AccountEntity> = store.values.toList()
 

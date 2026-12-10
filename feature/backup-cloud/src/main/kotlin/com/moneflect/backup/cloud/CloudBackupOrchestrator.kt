@@ -47,49 +47,57 @@ class CloudBackupOrchestrator(
         )
         val localFile = File(artifact.encryptedFilePath)
 
-        val uploaded = blobStorage.uploadEncryptedBlob(
-            userId = userId,
-            backupId = artifact.backupId,
-            localFile = localFile,
-        )
+        return try {
+            val uploaded = blobStorage.uploadEncryptedBlob(
+                userId = userId,
+                backupId = artifact.backupId,
+                localFile = localFile,
+            )
 
-        val verified = blobStorage.verifyRemoteBlob(
-            objectPath = uploaded.objectPath,
-            expectedSizeBytes = artifact.encryptedSizeBytes,
-        )
-        if (verified == null || verified.sizeBytes != artifact.encryptedSizeBytes) {
-            val message = "Remote backup verification failed for ${artifact.backupId}: " +
-                "expected ${artifact.encryptedSizeBytes} bytes, got ${verified?.sizeBytes}"
-            crashReporter.logEvent(message)
-            throw CloudBackupVerificationException(message)
+            val verified = blobStorage.verifyRemoteBlob(
+                objectPath = uploaded.objectPath,
+                expectedSizeBytes = artifact.encryptedSizeBytes,
+            )
+            if (verified == null || verified.sizeBytes != artifact.encryptedSizeBytes) {
+                val message = "Remote backup verification failed for ${artifact.backupId}: " +
+                    "expected ${artifact.encryptedSizeBytes} bytes, got ${verified?.sizeBytes}"
+                crashReporter.logEvent(message)
+                throw CloudBackupVerificationException(message)
+            }
+
+            val manifest = BackupManifest(
+                backupId = artifact.backupId,
+                objectPath = uploaded.objectPath,
+                createdAtEpochMs = artifact.createdAtEpochMs,
+                schemaVersion = artifact.schemaVersion,
+                sizeBytes = artifact.encryptedSizeBytes,
+                sha256Checksum = artifact.sha256Checksum,
+                encryptionVersion = artifact.encryptionVersion,
+                verificationState = BackupVerificationState.VERIFIED,
+                keyBundleMetadata = artifact.keyBundle,
+            )
+
+            // Manifest is ALWAYS written LAST, only after remote upload + verification succeed.
+            manifestStore.saveManifest(userId, manifest)
+
+            val pruned = enforceRetention(
+                userId = userId,
+                retentionCount = retentionCount,
+                protectedBackupId = manifest.backupId,
+            )
+
+            CloudBackupResult(
+                manifest = manifest,
+                localArtifact = artifact,
+                prunedBackupIds = pruned,
+            )
+        } finally {
+            runCatching {
+                if (localFile.exists()) {
+                    localFile.delete()
+                }
+            }
         }
-
-        val manifest = BackupManifest(
-            backupId = artifact.backupId,
-            objectPath = uploaded.objectPath,
-            createdAtEpochMs = artifact.createdAtEpochMs,
-            schemaVersion = artifact.schemaVersion,
-            sizeBytes = artifact.encryptedSizeBytes,
-            sha256Checksum = artifact.sha256Checksum,
-            encryptionVersion = artifact.encryptionVersion,
-            verificationState = BackupVerificationState.VERIFIED,
-            keyBundleMetadata = artifact.keyBundle,
-        )
-
-        // Manifest is ALWAYS written LAST, only after remote upload + verification succeed.
-        manifestStore.saveManifest(userId, manifest)
-
-        val pruned = enforceRetention(
-            userId = userId,
-            retentionCount = retentionCount,
-            protectedBackupId = manifest.backupId,
-        )
-
-        return CloudBackupResult(
-            manifest = manifest,
-            localArtifact = artifact,
-            prunedBackupIds = pruned,
-        )
     }
 
     /**

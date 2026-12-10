@@ -61,6 +61,7 @@ data class DataSourceSummary(
 
 data class SettingsUiState(
     val biometricLockEnabled: Boolean = false,
+    val biometricError: String? = null,
     val inactivityTimeoutMs: Long = BiometricLockManager.DEFAULT_INACTIVITY_TIMEOUT_MS,
     val privacyScreenEnabled: Boolean = true,
     val isDatabaseEncrypted: Boolean = true,
@@ -75,6 +76,7 @@ data class SettingsUiState(
     val aiEnabled: Boolean = false,
     val aiWifiOnly: Boolean = true,
     val aiModelState: ModelDownloadState? = null,
+    val aiStatusMessage: String? = null,
     val cloudBackupStatus: Part3BackupStatus = Part3BackupStatus(),
     val backupSchedule: BackupScheduleFrequency = BackupScheduleFrequency.OFF,
 ) {

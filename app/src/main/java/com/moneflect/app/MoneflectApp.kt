@@ -29,15 +29,15 @@ class MoneflectApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        ScheduledBackupWorker.executorProvider = {
+            ScheduledBackupExecutor { retention ->
+                container.part3Coordinator.runScheduledDeviceBackup(retention)
+            }
+        }
         appScope.launch {
             initFirebase()
             container.part2Coordinator.detectAndImportPersistentModelIfNeeded()
             DailyScanScheduler.scheduleDailyAtNoon(this@MoneflectApp)
-            ScheduledBackupWorker.executorProvider = {
-                ScheduledBackupExecutor { retention ->
-                    container.part3Coordinator.runScheduledDeviceBackup(retention)
-                }
-            }
             val intervalHours = BackupScheduleFrequency
                 .fromKey(container.settingsRepository.getSetting("backup_schedule_frequency"))
                 .intervalHours

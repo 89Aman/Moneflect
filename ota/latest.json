@@ -1,11 +1,11 @@
 {
-  "versionCode": 5,
-  "versionName": "0.1.4",
-  "downloadUrl": "https://github.com/89Aman/Moneflect/releases/download/v0.1.4/app-release.apk",
-  "sha256Checksum": "2ce97b148db6b253cbbe0e525a59334e2b2ddb1ed910fb49cf773b9b53c0e03d",
+  "versionCode": 6,
+  "versionName": "0.1.5",
+  "downloadUrl": "https://github.com/89Aman/Moneflect/releases/download/v0.1.5/app-release.apk",
+  "sha256Checksum": "8475be8c251a4f83db579b352358247f389fbd5064a5ba1e6f10e684a62d14",
   "sizeBytes": 14045930,
   "minAndroidSdk": 26,
-  "releaseNotes": "Daily 12:00 PM phone scan, weekly/monthly cloud backup schedule, Home pull-to-refresh sync, and manual Full Scan Now.",
-  "publishedAtEpochMs": 1796925000000,
+  "releaseNotes": "Full reliability fix: real file export/share, cold-start biometric lock + enrollment guard, Notification Access OS intent, Google Sign-In for Cloud Backup, live OTA progress, post-restore repo refresh, and dialog validation across Home/Activity/Accounts/Insights.",
+  "publishedAtEpochMs": 1796928000000,
   "mandatory": false
 }

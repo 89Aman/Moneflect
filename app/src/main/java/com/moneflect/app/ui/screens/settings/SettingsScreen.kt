@@ -1,7 +1,11 @@
 package com.moneflect.app.ui.screens.settings
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -50,6 +54,7 @@ import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SettingsBrightness
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.StackedBarChart
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -89,7 +94,14 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.OAuthCredential
+import com.google.firebase.auth.OAuthProvider
+import com.moneflect.app.security.BiometricLockManager
 import com.moneflect.app.ui.components.SectionCard
 import com.moneflect.app.ui.theme.LightBackground
 import com.moneflect.app.ui.theme.LightPrimary
@@ -126,6 +138,45 @@ fun SettingsScreen(
         SettingsUiState.normalizeIconKey(selectedIconKey)
     }
     var pendingSafSourceType by remember { mutableStateOf(SourceType.STATEMENT_CSV) }
+    var exportSaveMessage by remember { mutableStateOf<String?>(null) }
+    var exportSaveError by remember { mutableStateOf<String?>(null) }
+    var localCloudError by remember { mutableStateOf<String?>(null) }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        val granted = NotificationManagerCompat
+            .getEnabledListenerPackages(context)
+            .contains(context.packageName)
+        viewModel.syncNotificationPermission(granted)
+    }
+
+    val writeExportToUri: (Uri) -> Unit = { uri ->
+        val content = uiState.lastExport?.content
+        if (content != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(content.toByteArray(Charsets.UTF_8))
+                } ?: error("Unable to open destination file.")
+            }.onSuccess {
+                exportSaveMessage = "Saved to device."
+                exportSaveError = null
+            }.onFailure { err ->
+                exportSaveMessage = null
+                exportSaveError = err.message ?: "Failed to save file."
+            }
+        }
+    }
+
+    val createJsonDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri: Uri? ->
+        if (uri != null) writeExportToUri(uri)
+    }
+
+    val createCsvDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/csv"),
+    ) { uri: Uri? ->
+        if (uri != null) writeExportToUri(uri)
+    }
 
     val safDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -158,13 +209,81 @@ fun SettingsScreen(
         selectedIconKey = normalizedIconKey,
         onSelectIcon = onSelectIcon,
         onRestoreDefaultIcon = onRestoreDefaultIcon,
-        onToggleBiometricLock = viewModel::setBiometricLockEnabled,
+        onToggleBiometricLock = { enabled ->
+            if (enabled && !BiometricLockManager().canAuthenticate(context)) {
+                viewModel.reportBiometricUnavailable()
+            } else {
+                viewModel.clearBiometricError()
+                viewModel.setBiometricLockEnabled(enabled)
+            }
+        },
+        onClearBiometricError = viewModel::clearBiometricError,
         onSelectInactivityTimeout = viewModel::setInactivityTimeoutMs,
         onTogglePrivacyScreen = viewModel::setPrivacyScreenEnabled,
-        onExportJson = viewModel::exportJson,
-        onExportCsv = viewModel::exportTransactionsCsv,
-        onClearExportStatus = viewModel::clearExportStatus,
-        onToggleDataSource = viewModel::toggleDataSource,
+        onExportJson = {
+            exportSaveMessage = null
+            exportSaveError = null
+            viewModel.exportJson()
+        },
+        onExportCsv = {
+            exportSaveMessage = null
+            exportSaveError = null
+            viewModel.exportTransactionsCsv()
+        },
+        onSaveExportToDevice = { confirmation ->
+            val timestamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US)
+                .format(Date(confirmation.exportedAtMs))
+            val suggestedName = "moneflect-export-$timestamp.${confirmation.format.fileExtension}"
+            when (confirmation.format) {
+                ExportFormat.JSON -> createJsonDocumentLauncher.launch(suggestedName)
+                ExportFormat.CSV -> createCsvDocumentLauncher.launch(suggestedName)
+            }
+        },
+        onShareExport = { confirmation ->
+            runCatching {
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "Moneflect ${confirmation.format.label}")
+                    putExtra(Intent.EXTRA_TEXT, confirmation.content)
+                }
+                context.startActivity(
+                    Intent.createChooser(shareIntent, "Share ${confirmation.format.label}"),
+                )
+            }.onFailure { err ->
+                exportSaveError = err.message ?: "Unable to share export."
+            }
+        },
+        exportSaveMessage = exportSaveMessage,
+        exportSaveError = exportSaveError,
+        onClearExportStatus = {
+            exportSaveMessage = null
+            exportSaveError = null
+            viewModel.clearExportStatus()
+        },
+        onToggleDataSource = { sourceType, enabled ->
+            if (sourceType == SourceType.NOTIFICATION && enabled) {
+                val granted = NotificationManagerCompat
+                    .getEnabledListenerPackages(context)
+                    .contains(context.packageName)
+                viewModel.toggleDataSource(
+                    sourceType = sourceType,
+                    enabled = true,
+                    permissionStatus = if (granted) PermissionStatus.GRANTED else PermissionStatus.DENIED,
+                )
+                if (!granted) {
+                    viewModel.setSyncStatusMessage(
+                        "Enable Notification Access for Moneflect in Android Settings, then return here.",
+                    )
+                    runCatching {
+                        context.startActivity(
+                            Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS),
+                        )
+                    }
+                }
+            } else {
+                viewModel.toggleDataSource(sourceType = sourceType, enabled = enabled)
+            }
+        },
         onSyncDataSource = { sourceType ->
             when (sourceType) {
                 SourceType.STATEMENT_CSV -> {
@@ -196,6 +315,30 @@ fun SettingsScreen(
         },
         onCancelAiModelDownload = viewModel::cancelAiModelDownload,
         onDeleteAiModel = viewModel::deleteAiModel,
+        onClearAiStatusMessage = viewModel::clearAiStatusMessage,
+        onSignInWithGoogle = {
+            localCloudError = null
+            val activity = context.findActivity()
+            if (activity == null) {
+                localCloudError = "Unable to launch Google sign-in from this screen."
+            } else {
+                val provider = OAuthProvider.newBuilder("google.com").build()
+                FirebaseAuth.getInstance()
+                    .startActivityForSignInWithProvider(activity, provider)
+                    .addOnSuccessListener { authResult ->
+                        val idToken = (authResult.credential as? OAuthCredential)?.idToken
+                        if (!idToken.isNullOrBlank()) {
+                            viewModel.signInWithGoogleIdToken(idToken)
+                        } else {
+                            viewModel.refreshCloudStatus()
+                        }
+                    }
+                    .addOnFailureListener { err ->
+                        localCloudError = err.message ?: "Google sign-in failed."
+                    }
+            }
+        },
+        localCloudError = localCloudError,
         onRunCloudBackup = viewModel::runCloudBackup,
         onRestoreLatestCloudBackup = viewModel::restoreLatestCloudBackup,
         onDisconnectCloudAccount = viewModel::disconnectCloudAccount,
@@ -213,7 +356,10 @@ fun SettingsScreen(
         onCheckForOtaUpdate = viewModel::checkForOtaUpdate,
         onDownloadOtaUpdate = viewModel::downloadOtaUpdate,
         onInstallOtaUpdate = viewModel::installOtaUpdate,
-        onClearCloudMessages = viewModel::clearCloudMessages,
+        onClearCloudMessages = {
+            localCloudError = null
+            viewModel.clearCloudMessages()
+        },
         onBack = onBack,
         modifier = modifier,
     )
@@ -228,10 +374,15 @@ private fun SettingsContent(
     onSelectIcon: (String) -> Unit,
     onRestoreDefaultIcon: () -> Unit,
     onToggleBiometricLock: (Boolean) -> Unit,
+    onClearBiometricError: () -> Unit,
     onSelectInactivityTimeout: (Long) -> Unit,
     onTogglePrivacyScreen: (Boolean) -> Unit,
     onExportJson: () -> Unit,
     onExportCsv: () -> Unit,
+    onSaveExportToDevice: (ExportConfirmation) -> Unit,
+    onShareExport: (ExportConfirmation) -> Unit,
+    exportSaveMessage: String?,
+    exportSaveError: String?,
     onClearExportStatus: () -> Unit,
     onToggleDataSource: (SourceType, Boolean) -> Unit,
     onSyncDataSource: (SourceType) -> Unit,
@@ -244,6 +395,9 @@ private fun SettingsContent(
     onOpenGemmaLicensePage: () -> Unit,
     onCancelAiModelDownload: () -> Unit,
     onDeleteAiModel: () -> Unit,
+    onClearAiStatusMessage: () -> Unit,
+    onSignInWithGoogle: () -> Unit,
+    localCloudError: String?,
     onRunCloudBackup: (String) -> Unit,
     onRestoreLatestCloudBackup: (String?) -> Unit,
     onDisconnectCloudAccount: () -> Unit,
@@ -352,6 +506,7 @@ private fun SettingsContent(
                 onOpenGemmaLicensePage = onOpenGemmaLicensePage,
                 onCancelAiModelDownload = onCancelAiModelDownload,
                 onDeleteAiModel = onDeleteAiModel,
+                onClearAiStatusMessage = onClearAiStatusMessage,
                 expanded = aiExpanded,
                 onToggleExpanded = { aiExpanded = !aiExpanded },
             )
@@ -360,6 +515,8 @@ private fun SettingsContent(
         item(key = "cloud_backup_updates") {
             CloudBackupAndUpdatesSection(
                 uiState = uiState,
+                onSignInWithGoogle = onSignInWithGoogle,
+                localCloudError = localCloudError,
                 onRunCloudBackup = onRunCloudBackup,
                 onRestoreLatestCloudBackup = onRestoreLatestCloudBackup,
                 onDisconnectCloudAccount = onDisconnectCloudAccount,
@@ -377,6 +534,7 @@ private fun SettingsContent(
             PrivacyAndSecuritySection(
                 uiState = uiState,
                 onToggleBiometricLock = onToggleBiometricLock,
+                onClearBiometricError = onClearBiometricError,
                 onSelectInactivityTimeout = onSelectInactivityTimeout,
                 onTogglePrivacyScreen = onTogglePrivacyScreen,
                 expanded = privacyExpanded,
@@ -389,6 +547,10 @@ private fun SettingsContent(
                 uiState = uiState,
                 onExportJson = onExportJson,
                 onExportCsv = onExportCsv,
+                onSaveExportToDevice = onSaveExportToDevice,
+                onShareExport = onShareExport,
+                exportSaveMessage = exportSaveMessage,
+                exportSaveError = exportSaveError,
                 onClearExportStatus = onClearExportStatus,
                 expanded = exportExpanded,
                 onToggleExpanded = { exportExpanded = !exportExpanded },
@@ -711,11 +873,13 @@ private fun LauncherIconBadge(
 private fun PrivacyAndSecuritySection(
     uiState: SettingsUiState,
     onToggleBiometricLock: (Boolean) -> Unit,
+    onClearBiometricError: () -> Unit,
     onSelectInactivityTimeout: (Long) -> Unit,
     onTogglePrivacyScreen: (Boolean) -> Unit,
     expanded: Boolean,
     onToggleExpanded: () -> Unit,
 ) {
+    val reducedMotion = MoneflectThemeTokens.isReducedMotion
     SectionCard(
         title = "Privacy & Security",
         subtitle = "Local encryption, biometric lock, and screen privacy",
@@ -816,6 +980,42 @@ private fun PrivacyAndSecuritySection(
                 checked = uiState.biometricLockEnabled,
                 onCheckedChange = onToggleBiometricLock,
             )
+        }
+
+        SettingsAnimatedBanner(visible = uiState.biometricError != null, reducedMotion = reducedMotion) {
+            uiState.biometricError?.let { errorMessage ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = errorMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(
+                            onClick = onClearBiometricError,
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Dismiss biometric error",
+                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         // Inactivity timeout selector
@@ -934,6 +1134,10 @@ private fun LocalDataAndExportSection(
     uiState: SettingsUiState,
     onExportJson: () -> Unit,
     onExportCsv: () -> Unit,
+    onSaveExportToDevice: (ExportConfirmation) -> Unit,
+    onShareExport: (ExportConfirmation) -> Unit,
+    exportSaveMessage: String?,
+    exportSaveError: String?,
     onClearExportStatus: () -> Unit,
     expanded: Boolean,
     onToggleExpanded: () -> Unit,
@@ -1012,6 +1216,10 @@ private fun LocalDataAndExportSection(
             uiState.lastExport?.let { confirmation ->
                 ExportConfirmationBanner(
                     confirmation = confirmation,
+                    saveMessage = exportSaveMessage,
+                    saveError = exportSaveError,
+                    onSaveToDevice = { onSaveExportToDevice(confirmation) },
+                    onShare = { onShareExport(confirmation) },
                     onDismiss = onClearExportStatus,
                 )
             }
@@ -1058,6 +1266,10 @@ private fun LocalDataAndExportSection(
 @Composable
 private fun ExportConfirmationBanner(
     confirmation: ExportConfirmation,
+    saveMessage: String?,
+    saveError: String?,
+    onSaveToDevice: () -> Unit,
+    onShare: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val formattedTime = remember(confirmation.exportedAtMs) {
@@ -1070,47 +1282,102 @@ private fun ExportConfirmationBanner(
         color = MaterialTheme.colorScheme.primaryContainer,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.CheckCircle,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "${confirmation.format.label} saved",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
                     )
-                    Text(
-                        text = "${confirmation.recordHint} · ${formatByteSize(confirmation.byteCount)} · $formattedTime",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "${confirmation.format.label} ready to save or share",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                        Text(
+                            text = "${confirmation.recordHint} · ${formatByteSize(confirmation.byteCount)} · $formattedTime",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                        )
+                    }
+                }
+
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(28.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Dismiss export confirmation",
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(16.dp),
                     )
                 }
             }
 
-            IconButton(
-                onClick = onDismiss,
-                modifier = Modifier.size(28.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "Dismiss export confirmation",
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(16.dp),
+                Button(
+                    onClick = onSaveToDevice,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Download,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Save to Device", style = MaterialTheme.typography.labelMedium)
+                }
+
+                OutlinedButton(
+                    onClick = onShare,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Share,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Share", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+
+            if (!saveMessage.isNullOrBlank()) {
+                Text(
+                    text = saveMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+            }
+            if (!saveError.isNullOrBlank()) {
+                Text(
+                    text = saveError,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
                 )
             }
         }
@@ -1375,6 +1642,7 @@ private fun OnDeviceAiSection(
     onOpenGemmaLicensePage: () -> Unit,
     onCancelAiModelDownload: () -> Unit,
     onDeleteAiModel: () -> Unit,
+    onClearAiStatusMessage: () -> Unit,
     expanded: Boolean,
     onToggleExpanded: () -> Unit,
 ) {
@@ -1571,6 +1839,42 @@ private fun OnDeviceAiSection(
                 }
             }
         }
+
+        SettingsAnimatedBanner(visible = uiState.aiStatusMessage != null, reducedMotion = reducedMotion) {
+            uiState.aiStatusMessage?.let { message ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(
+                            onClick = onClearAiStatusMessage,
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Dismiss AI status",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1578,6 +1882,8 @@ private fun OnDeviceAiSection(
 @Composable
 private fun CloudBackupAndUpdatesSection(
     uiState: SettingsUiState,
+    onSignInWithGoogle: () -> Unit,
+    localCloudError: String?,
     onRunCloudBackup: (String) -> Unit,
     onRestoreLatestCloudBackup: (String?) -> Unit,
     onDisconnectCloudAccount: () -> Unit,
@@ -1617,6 +1923,17 @@ private fun CloudBackupAndUpdatesSection(
             style = MaterialTheme.typography.bodySmall,
             color = MoneflectThemeTokens.extendedColors.mutedText,
         )
+
+        if (!cloud.isSignedIn) {
+            Button(
+                onClick = onSignInWithGoogle,
+                enabled = !cloud.isBusy,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Text("Sign in with Google", style = MaterialTheme.typography.labelLarge)
+            }
+        }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1816,8 +2133,9 @@ private fun CloudBackupAndUpdatesSection(
             }
         }
 
-        SettingsAnimatedBanner(visible = cloud.errorMessage != null, reducedMotion = reducedMotion) {
-            cloud.errorMessage?.let { error ->
+        val effectiveCloudError = cloud.errorMessage ?: localCloudError
+        SettingsAnimatedBanner(visible = effectiveCloudError != null, reducedMotion = reducedMotion) {
+            effectiveCloudError?.let { error ->
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
@@ -1954,4 +2272,10 @@ private fun SettingsAnimatedBanner(
             content()
         }
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

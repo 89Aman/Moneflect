@@ -42,10 +42,12 @@ import com.moneflect.ota.OtaUpgradeManager
 import com.moneflect.ota.OtaUpgradeState
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -141,6 +143,32 @@ class Part3Coordinator(
                 userEmail = user.email,
                 cloudBackups = manifests,
             )
+        }
+    }
+
+    suspend fun signInWithGoogleIdToken(idToken: String): Result<Unit> {
+        _status.update { it.copy(isBusy = true, statusMessage = null, errorMessage = null) }
+        val res = authProvider.signInWithGoogleIdToken(idToken)
+        return if (res.isSuccess) {
+            refreshStatus()
+            _status.update {
+                it.copy(
+                    isBusy = false,
+                    statusMessage = "Signed in to cloud backup.",
+                )
+            }
+            Result.success(Unit)
+        } else {
+            val error = res.exceptionOrNull()
+                ?: IllegalStateException("Google sign-in failed.")
+            crashReporter.recordNonFatal(error, "Google sign-in failed")
+            _status.update {
+                it.copy(
+                    isBusy = false,
+                    errorMessage = error.message ?: "Google sign-in failed.",
+                )
+            }
+            Result.failure(error)
         }
     }
 
@@ -299,9 +327,22 @@ class Part3Coordinator(
                 errorMessage = null,
             )
         }
-        val next = otaUpgradeManager.downloadAndVerify(manifest)
-        _status.update { it.copy(otaState = next) }
-        return next
+        return coroutineScope {
+            val progressJob = launch(Dispatchers.Unconfined) {
+                otaUpgradeManager.state.collect { otaState ->
+                    if (otaState is OtaUpgradeState.Downloading || otaState is OtaUpgradeState.Verifying) {
+                        _status.update { it.copy(otaState = otaState) }
+                    }
+                }
+            }
+            try {
+                val next = otaUpgradeManager.downloadAndVerify(manifest)
+                _status.update { it.copy(otaState = next) }
+                next
+            } finally {
+                progressJob.cancel()
+            }
+        }
     }
 
     fun launchOtaInstall(apkFile: File): ApkInstallLaunchResult {
@@ -336,6 +377,17 @@ class Part3Coordinator(
                     userEmail = null,
                     cloudBackups = emptyList(),
                     statusMessage = "Disconnected from cloud backup.",
+                    errorMessage = null,
+                )
+            }
+        } else {
+            val error = res.exceptionOrNull()
+            if (error != null) {
+                crashReporter.recordNonFatal(error, "Cloud disconnect failed")
+            }
+            _status.update {
+                it.copy(
+                    errorMessage = error?.message ?: "Failed to disconnect cloud account.",
                 )
             }
         }

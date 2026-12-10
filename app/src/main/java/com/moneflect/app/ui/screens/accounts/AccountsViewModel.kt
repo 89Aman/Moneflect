@@ -330,6 +330,9 @@ class AccountsViewModel(
         viewModelScope.launch {
             runCatching {
                 val now = clockMs()
+                val existing = existingId?.let { id ->
+                    uiState.value.creditCards.firstOrNull { it.entity.id == id }?.entity
+                }
                 val entity = CreditCardEntity(
                     id = existingId ?: UUID.randomUUID().toString(),
                     issuer = trimmedIssuer,
@@ -337,12 +340,12 @@ class AccountsViewModel(
                     maskedIdentifier = maskedIdentifier?.trim()?.ifEmpty { null },
                     creditLimitMinor = creditLimitMinor,
                     currentOutstandingMinor = currentOutstandingMinor,
-                    billingCycleDay = billingCycleDay,
-                    dueDayOfMonth = dueDayOfMonth,
-                    currency = currency,
+                    billingCycleDay = billingCycleDay ?: existing?.billingCycleDay,
+                    dueDayOfMonth = dueDayOfMonth ?: existing?.dueDayOfMonth,
+                    currency = existing?.currency ?: currency,
                     balanceConfidence = BalanceConfidenceLevel.CONFIRMED,
                     lastUpdatedAt = now,
-                    createdAt = now,
+                    createdAt = existing?.createdAt ?: now,
                     updatedAt = now,
                 )
                 creditCardRepository.upsertCard(entity)
@@ -418,6 +421,14 @@ class AccountsViewModel(
         viewModelScope.launch {
             runCatching {
                 val now = clockMs()
+                val cardCurrency = uiState.value.creditCards
+                    .firstOrNull { it.entity.id == cardId }
+                    ?.entity
+                    ?.currency
+                val accountCurrency = sourceAccountId
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { id -> accountRepository.getById(id)?.currency }
+                val txCurrency = accountCurrency ?: cardCurrency ?: "INR"
                 var linkedTransactionId: String? = null
                 if (!sourceAccountId.isNullOrBlank()) {
                     val txId = UUID.randomUUID().toString()
@@ -425,7 +436,7 @@ class AccountsViewModel(
                         TransactionEntity(
                             id = txId,
                             amountMinor = amountMinor,
-                            currency = "INR",
+                            currency = txCurrency,
                             direction = TransactionDirections.DEBIT,
                             transactionType = TransactionTypes.CREDIT_CARD_PAYMENT,
                             merchantOrDescription = "Credit Card Bill Repayment",
@@ -501,6 +512,7 @@ class AccountsViewModel(
         viewModelScope.launch {
             runCatching {
                 val now = clockMs()
+                val existing = existingId?.let { fixedDepositRepository.getById(it) }
                 val fdId = existingId ?: UUID.randomUUID().toString()
                 val maturityDateMs = startDateMs + tenureDays * MILLIS_PER_DAY
                 val tempEntity = FixedDepositEntity(
@@ -517,19 +529,19 @@ class AccountsViewModel(
                     expectedMaturityValueMinor = principalMinor,
                     renewalStatus = renewalStatus,
                     receivingAccountId = receivingAccountId?.ifBlank { null },
-                    currency = currency,
+                    currency = existing?.currency ?: currency,
                     notes = notes?.trim()?.ifEmpty { null },
-                    createdAt = now,
+                    createdAt = existing?.createdAt ?: now,
                     updatedAt = now,
                 )
                 val (projectedInterest, projectedMaturity) = computeFdProjection(tempEntity)
                 fixedDepositRepository.upsertDeposit(
                     tempEntity.copy(
                         expectedMaturityValueMinor = projectedMaturity,
-                        interestEarnedMinor = if (renewalStatus == FixedDepositStatuses.MATURED) {
-                            projectedInterest
-                        } else {
-                            0L
+                        interestEarnedMinor = when {
+                            existing != null && renewalStatus == FixedDepositStatuses.MATURED -> existing.interestEarnedMinor
+                            renewalStatus == FixedDepositStatuses.MATURED -> projectedInterest
+                            else -> existing?.interestEarnedMinor ?: 0L
                         },
                     )
                 )
@@ -565,6 +577,11 @@ class AccountsViewModel(
             runCatching {
                 val existing = fixedDepositRepository.getById(fdId)
                     ?: error("Fixed deposit not found.")
+                if (existing.renewalStatus == FixedDepositStatuses.MATURED) {
+                    statusMessage.value = "FD is already marked matured."
+                    errorMessage.value = null
+                    return@runCatching
+                }
                 val targetAccountId = receivingAccountId?.ifBlank { null } ?: existing.receivingAccountId
                 val updated = existing.copy(
                     renewalStatus = FixedDepositStatuses.MATURED,
