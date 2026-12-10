@@ -38,34 +38,6 @@ enum class AppIconOption(
         foregroundDrawableRes = R.drawable.ic_launcher_layers_fg,
         mipmapRes = R.mipmap.ic_launcher_layers,
     ),
-    CONNECTIONS(
-        key = "connections",
-        displayName = "Connections",
-        aliasClassName = "com.moneflect.app.launcher.ConnectionsLauncherAlias",
-        foregroundDrawableRes = R.drawable.ic_launcher_connections_fg,
-        mipmapRes = R.mipmap.ic_launcher_connections,
-    ),
-    SECURITY(
-        key = "security",
-        displayName = "Security",
-        aliasClassName = "com.moneflect.app.launcher.SecurityLauncherAlias",
-        foregroundDrawableRes = R.drawable.ic_launcher_security_fg,
-        mipmapRes = R.mipmap.ic_launcher_security,
-    ),
-    FOURFOLD(
-        key = "fourfold",
-        displayName = "Fourfold",
-        aliasClassName = "com.moneflect.app.launcher.FourfoldLauncherAlias",
-        foregroundDrawableRes = R.drawable.ic_launcher_fourfold_fg,
-        mipmapRes = R.mipmap.ic_launcher_fourfold,
-    ),
-    COMPASS(
-        key = "compass",
-        displayName = "Compass",
-        aliasClassName = "com.moneflect.app.launcher.CompassLauncherAlias",
-        foregroundDrawableRes = R.drawable.ic_launcher_compass_fg,
-        mipmapRes = R.mipmap.ic_launcher_compass,
-    ),
     CONTINUITY(
         key = "continuity",
         displayName = "Continuity",
@@ -73,26 +45,12 @@ enum class AppIconOption(
         foregroundDrawableRes = R.drawable.ic_launcher_continuity_fg,
         mipmapRes = R.mipmap.ic_launcher_continuity,
     ),
-    PROGRESS(
-        key = "progress",
-        displayName = "Progress",
-        aliasClassName = "com.moneflect.app.launcher.ProgressLauncherAlias",
-        foregroundDrawableRes = R.drawable.ic_launcher_progress_fg,
-        mipmapRes = R.mipmap.ic_launcher_progress,
-    ),
     STACK(
         key = "stack",
         displayName = "Stack",
         aliasClassName = "com.moneflect.app.launcher.StackLauncherAlias",
         foregroundDrawableRes = R.drawable.ic_launcher_stack_fg,
         mipmapRes = R.mipmap.ic_launcher_stack,
-    ),
-    HOME_FINANCE(
-        key = "home_finance",
-        displayName = "Home Finance",
-        aliasClassName = "com.moneflect.app.launcher.HomeFinanceLauncherAlias",
-        foregroundDrawableRes = R.drawable.ic_launcher_home_finance_fg,
-        mipmapRes = R.mipmap.ic_launcher_home_finance,
     );
 
     companion object {

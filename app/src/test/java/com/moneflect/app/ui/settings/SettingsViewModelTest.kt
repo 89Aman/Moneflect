@@ -100,20 +100,14 @@ class SettingsViewModelTest {
             "wallet",
             "analytics",
             "layers",
-            "connections",
-            "security",
-            "fourfold",
-            "compass",
             "continuity",
-            "progress",
             "stack",
-            "home_finance",
         )
-        assertEquals(12, SettingsUiState.AppIconGallery.size)
+        assertEquals(6, SettingsUiState.AppIconGallery.size)
         assertEquals(expectedKeys, SettingsUiState.AppIconGallery.map { it.key })
         assertEquals("growth", SettingsUiState.normalizeIconKey(null))
         assertEquals("growth", SettingsUiState.normalizeIconKey("default"))
-        assertEquals("home_finance", SettingsUiState.normalizeIconKey("Home-Finance"))
+        assertEquals("continuity", SettingsUiState.normalizeIconKey("Continuity"))
         assertEquals("growth", SettingsUiState.normalizeIconKey("unknown_key"))
     }
 

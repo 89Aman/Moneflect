@@ -1,0 +1,11 @@
+{
+  "versionCode": 1,
+  "versionName": "0.1.0",
+  "downloadUrl": "https://github.com/89Aman/Moneflect/releases/download/v0.1.0/app-release.apk",
+  "sha256Checksum": "b92f74556fcc565f9ef6234e78ffacdd96e370b13ecb0379477a04e34448a452",
+  "sizeBytes": 13996564,
+  "minAndroidSdk": 26,
+  "releaseNotes": "Signed R8 release with collapsible Settings, 6 launcher icons, GitHub OTA manifest, and Gemma 3 1B download URL.",
+  "publishedAtEpochMs": 1796911200000,
+  "mandatory": false
+}

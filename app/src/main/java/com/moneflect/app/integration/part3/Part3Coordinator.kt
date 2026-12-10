@@ -280,7 +280,8 @@ class Part3Coordinator(
     }
 
     companion object {
-        const val DEFAULT_OTA_MANIFEST_URL = "https://updates.moneflect.app/latest.json"
+        const val DEFAULT_OTA_MANIFEST_URL =
+            "https://raw.githubusercontent.com/89Aman/Moneflect/main/ota/latest.json"
 
         fun create(
             context: Context,

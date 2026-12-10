@@ -88,67 +88,7 @@
             </intent-filter>
         </activity-alias>
 
-        <!-- 5. Connections -->
-        <activity-alias
-            android:name=".launcher.ConnectionsLauncherAlias"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@mipmap/ic_launcher_connections"
-            android:label="@string/app_name"
-            android:roundIcon="@mipmap/ic_launcher_connections"
-            android:targetActivity=".MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <!-- 6. Security -->
-        <activity-alias
-            android:name=".launcher.SecurityLauncherAlias"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@mipmap/ic_launcher_security"
-            android:label="@string/app_name"
-            android:roundIcon="@mipmap/ic_launcher_security"
-            android:targetActivity=".MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <!-- 7. Fourfold -->
-        <activity-alias
-            android:name=".launcher.FourfoldLauncherAlias"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@mipmap/ic_launcher_fourfold"
-            android:label="@string/app_name"
-            android:roundIcon="@mipmap/ic_launcher_fourfold"
-            android:targetActivity=".MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <!-- 8. Compass -->
-        <activity-alias
-            android:name=".launcher.CompassLauncherAlias"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@mipmap/ic_launcher_compass"
-            android:label="@string/app_name"
-            android:roundIcon="@mipmap/ic_launcher_compass"
-            android:targetActivity=".MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <!-- 9. Continuity -->
+        <!-- 5. Continuity -->
         <activity-alias
             android:name=".launcher.ContinuityLauncherAlias"
             android:enabled="false"
@@ -163,22 +103,7 @@
             </intent-filter>
         </activity-alias>
 
-        <!-- 10. Progress -->
-        <activity-alias
-            android:name=".launcher.ProgressLauncherAlias"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@mipmap/ic_launcher_progress"
-            android:label="@string/app_name"
-            android:roundIcon="@mipmap/ic_launcher_progress"
-            android:targetActivity=".MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <!-- 11. Stack -->
+        <!-- 6. Stack -->
         <activity-alias
             android:name=".launcher.StackLauncherAlias"
             android:enabled="false"
@@ -186,21 +111,6 @@
             android:icon="@mipmap/ic_launcher_stack"
             android:label="@string/app_name"
             android:roundIcon="@mipmap/ic_launcher_stack"
-            android:targetActivity=".MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <!-- 12. Home Finance -->
-        <activity-alias
-            android:name=".launcher.HomeFinanceLauncherAlias"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@mipmap/ic_launcher_home_finance"
-            android:label="@string/app_name"
-            android:roundIcon="@mipmap/ic_launcher_home_finance"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

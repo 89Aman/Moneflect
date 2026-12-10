@@ -4,7 +4,6 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -42,10 +41,6 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Explore
-import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.LightMode
@@ -54,12 +49,10 @@ import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SettingsBrightness
-import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.StackedBarChart
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.TableChart
-import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -79,6 +72,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -221,6 +215,13 @@ private fun SettingsContent(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var appearanceExpanded by rememberSaveable { mutableStateOf(true) }
+    var dataSourcesExpanded by rememberSaveable { mutableStateOf(false) }
+    var aiExpanded by rememberSaveable { mutableStateOf(false) }
+    var cloudExpanded by rememberSaveable { mutableStateOf(false) }
+    var privacyExpanded by rememberSaveable { mutableStateOf(false) }
+    var exportExpanded by rememberSaveable { mutableStateOf(false) }
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
@@ -233,6 +234,8 @@ private fun SettingsContent(
                 selectedIconKey = selectedIconKey,
                 onSelectIcon = onSelectIcon,
                 onRestoreDefaultIcon = onRestoreDefaultIcon,
+                expanded = appearanceExpanded,
+                onToggleExpanded = { appearanceExpanded = !appearanceExpanded },
             )
         }
 
@@ -242,6 +245,8 @@ private fun SettingsContent(
                 onToggleDataSource = onToggleDataSource,
                 onSyncDataSource = onSyncDataSource,
                 onClearSyncStatusMessage = onClearSyncStatusMessage,
+                expanded = dataSourcesExpanded,
+                onToggleExpanded = { dataSourcesExpanded = !dataSourcesExpanded },
             )
         }
 
@@ -253,6 +258,8 @@ private fun SettingsContent(
                 onStartAiModelDownload = onStartAiModelDownload,
                 onCancelAiModelDownload = onCancelAiModelDownload,
                 onDeleteAiModel = onDeleteAiModel,
+                expanded = aiExpanded,
+                onToggleExpanded = { aiExpanded = !aiExpanded },
             )
         }
 
@@ -266,6 +273,8 @@ private fun SettingsContent(
                 onDownloadOtaUpdate = onDownloadOtaUpdate,
                 onInstallOtaUpdate = onInstallOtaUpdate,
                 onClearCloudMessages = onClearCloudMessages,
+                expanded = cloudExpanded,
+                onToggleExpanded = { cloudExpanded = !cloudExpanded },
             )
         }
 
@@ -275,6 +284,8 @@ private fun SettingsContent(
                 onToggleBiometricLock = onToggleBiometricLock,
                 onSelectInactivityTimeout = onSelectInactivityTimeout,
                 onTogglePrivacyScreen = onTogglePrivacyScreen,
+                expanded = privacyExpanded,
+                onToggleExpanded = { privacyExpanded = !privacyExpanded },
             )
         }
 
@@ -284,6 +295,8 @@ private fun SettingsContent(
                 onExportJson = onExportJson,
                 onExportCsv = onExportCsv,
                 onClearExportStatus = onClearExportStatus,
+                expanded = exportExpanded,
+                onToggleExpanded = { exportExpanded = !exportExpanded },
             )
         }
 
@@ -318,6 +331,8 @@ private fun AppearanceSection(
     selectedIconKey: String,
     onSelectIcon: (String) -> Unit,
     onRestoreDefaultIcon: () -> Unit,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
 ) {
     val activeIcon = remember(selectedIconKey) {
         SettingsUiState.AppIconGallery.firstOrNull { it.key == selectedIconKey }
@@ -328,6 +343,9 @@ private fun AppearanceSection(
     SectionCard(
         title = "Appearance",
         subtitle = "Theme preference and launcher icon",
+        collapsible = true,
+        expanded = expanded,
+        onToggleExpanded = onToggleExpanded,
     ) {
         Text(
             text = "Theme",
@@ -600,10 +618,15 @@ private fun PrivacyAndSecuritySection(
     onToggleBiometricLock: (Boolean) -> Unit,
     onSelectInactivityTimeout: (Long) -> Unit,
     onTogglePrivacyScreen: (Boolean) -> Unit,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
 ) {
     SectionCard(
         title = "Privacy & Security",
         subtitle = "Local encryption, biometric lock, and screen privacy",
+        collapsible = true,
+        expanded = expanded,
+        onToggleExpanded = onToggleExpanded,
     ) {
         // Encrypted SQLCipher DB status badge
         Surface(
@@ -817,14 +840,16 @@ private fun LocalDataAndExportSection(
     onExportJson: () -> Unit,
     onExportCsv: () -> Unit,
     onClearExportStatus: () -> Unit,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
 ) {
     val reducedMotion = MoneflectThemeTokens.isReducedMotion
     SectionCard(
         title = "Export Your Data",
         subtitle = "Save a private copy of your financial records",
-        modifier = if (reducedMotion) Modifier else Modifier.animateContentSize(
-            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-        ),
+        collapsible = true,
+        expanded = expanded,
+        onToggleExpanded = onToggleExpanded,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1031,20 +1056,14 @@ private fun launcherIconVector(iconKey: String): ImageVector = when (iconKey) {
     "wallet" -> Icons.Rounded.AccountBalanceWallet
     "analytics" -> Icons.Rounded.Insights
     "layers" -> Icons.Rounded.Layers
-    "connections" -> Icons.Rounded.Hub
-    "security" -> Icons.Rounded.VerifiedUser
-    "fourfold" -> Icons.Rounded.GridView
-    "compass" -> Icons.Rounded.Explore
     "continuity" -> Icons.Rounded.AllInclusive
-    "progress" -> Icons.Rounded.Speed
     "stack" -> Icons.Rounded.StackedBarChart
-    "home_finance" -> Icons.Rounded.Home
     else -> Icons.AutoMirrored.Rounded.TrendingUp
 }
 
 private fun launcherIconPalette(iconKey: String): Pair<Color, Color> = when (iconKey) {
-    "growth", "security", "compass", "home_finance" -> LightPrimary to LightBackground
-    "wallet", "layers", "fourfold", "stack" -> Color(0xFF1D3C2B) to LightSecondary
+    "growth" -> LightPrimary to LightBackground
+    "wallet", "layers", "stack" -> Color(0xFF1D3C2B) to LightSecondary
     else -> Color(0xFF2E5942) to LightBackground
 }
 
@@ -1060,6 +1079,8 @@ private fun DataSourcesSection(
     onToggleDataSource: (SourceType, Boolean) -> Unit,
     onSyncDataSource: (SourceType) -> Unit,
     onClearSyncStatusMessage: () -> Unit,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
 ) {
     val sources = remember(uiState.dataSources) {
         if (uiState.dataSources.isNotEmpty()) {
@@ -1109,9 +1130,9 @@ private fun DataSourcesSection(
     SectionCard(
         title = "Data Sources & Sync",
         subtitle = "Bank emails, notifications, and statement imports",
-        modifier = if (reducedMotion) Modifier else Modifier.animateContentSize(
-            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-        ),
+        collapsible = true,
+        expanded = expanded,
+        onToggleExpanded = onToggleExpanded,
     ) {
         sources.forEachIndexed { index, source ->
             if (index > 0) {
@@ -1239,6 +1260,8 @@ private fun OnDeviceAiSection(
     onStartAiModelDownload: () -> Unit,
     onCancelAiModelDownload: () -> Unit,
     onDeleteAiModel: () -> Unit,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
 ) {
     val reducedMotion = MoneflectThemeTokens.isReducedMotion
     val modelState = uiState.aiModelState
@@ -1255,9 +1278,9 @@ private fun OnDeviceAiSection(
     SectionCard(
         title = "Smart Categorization",
         subtitle = "Helps sort tricky transactions automatically on your phone.",
-        modifier = if (reducedMotion) Modifier else Modifier.animateContentSize(
-            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-        ),
+        collapsible = true,
+        expanded = expanded,
+        onToggleExpanded = onToggleExpanded,
         trailing = {
             StatusPillBadge(
                 label = statusBadge,
@@ -1403,6 +1426,8 @@ private fun CloudBackupAndUpdatesSection(
     onDownloadOtaUpdate: (OtaReleaseManifest) -> Unit,
     onInstallOtaUpdate: (File) -> Unit,
     onClearCloudMessages: () -> Unit,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
 ) {
     val cloud = uiState.cloudBackupStatus
     val reducedMotion = MoneflectThemeTokens.isReducedMotion
@@ -1413,9 +1438,9 @@ private fun CloudBackupAndUpdatesSection(
     SectionCard(
         title = "Cloud Backup & Updates",
         subtitle = "Encrypted cloud backup and app updates",
-        modifier = if (reducedMotion) Modifier else Modifier.animateContentSize(
-            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-        ),
+        collapsible = true,
+        expanded = expanded,
+        onToggleExpanded = onToggleExpanded,
         trailing = {
             StatusPillBadge(
                 label = if (cloud.isSignedIn) "Connected" else "Offline",
