@@ -250,6 +250,51 @@ private fun SettingsContent(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        val otaState = uiState.cloudBackupStatus.otaState
+        if (otaState is OtaUpgradeState.UpdateAvailable ||
+            otaState is OtaUpgradeState.Downloading ||
+            otaState is OtaUpgradeState.Verifying ||
+            otaState is OtaUpgradeState.ReadyToInstall
+        ) {
+            item(key = "ota_banner") {
+                SectionCard(
+                    title = when (otaState) {
+                        is OtaUpgradeState.UpdateAvailable -> "Update Available (${otaState.manifest.versionName})"
+                        is OtaUpgradeState.ReadyToInstall -> "Update Ready (${otaState.manifest.versionName})"
+                        is OtaUpgradeState.Downloading -> "Downloading Update..."
+                        is OtaUpgradeState.Verifying -> "Verifying Update..."
+                        else -> "App Update"
+                    },
+                    subtitle = when (otaState) {
+                        is OtaUpgradeState.UpdateAvailable -> otaState.manifest.releaseNotes
+                        is OtaUpgradeState.ReadyToInstall -> "Tap Install to update your app."
+                        else -> "Please keep the app open until verification finishes."
+                    },
+                    trailing = {
+                        when (otaState) {
+                            is OtaUpgradeState.UpdateAvailable -> {
+                                Button(
+                                    onClick = { onDownloadOtaUpdate(otaState.manifest) },
+                                    shape = RoundedCornerShape(10.dp),
+                                ) {
+                                    Text("Download", style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                            is OtaUpgradeState.ReadyToInstall -> {
+                                Button(
+                                    onClick = { onInstallOtaUpdate(otaState.apkFile) },
+                                    shape = RoundedCornerShape(10.dp),
+                                ) {
+                                    Text("Install", style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                            else -> Unit
+                        }
+                    },
+                ) {}
+            }
+        }
+
         item(key = "appearance") {
             AppearanceSection(
                 themeMode = themeMode,

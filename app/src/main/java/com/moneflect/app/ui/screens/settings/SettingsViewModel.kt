@@ -11,6 +11,7 @@ import com.moneflect.app.integration.part3.Part3BackupStatus
 import com.moneflect.app.integration.part3.Part3Coordinator
 import com.moneflect.app.security.BiometricLockManager
 import com.moneflect.ota.OtaReleaseManifest
+import com.moneflect.ota.OtaUpgradeState
 import com.moneflect.part2.connectors.saf.SafDocumentHandle
 import com.moneflect.part2.connectors.saf.SafImportKind
 import com.moneflect.part2.connectors.settings.SourceSettingsSnapshot
@@ -145,9 +146,13 @@ class SettingsViewModel(
     )
 
     init {
-        viewModelScope.launch {
+        viewModelScope.launch(ioDispatcher) {
             part2Coordinator?.refreshSources()
             part3Coordinator?.refreshStatus()
+            val coordinator = part3Coordinator ?: return@launch
+            if (coordinator.status.value.otaState is OtaUpgradeState.Idle) {
+                runCatching { coordinator.checkForOtaUpdate() }
+            }
         }
     }
 
