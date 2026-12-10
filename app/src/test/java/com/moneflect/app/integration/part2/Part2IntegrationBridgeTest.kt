@@ -37,11 +37,13 @@ import com.moneflect.part2.contracts.service.ProcessingOutcome
 import com.moneflect.part2.localai.download.ArtifactDownloader
 import com.moneflect.part2.localai.download.NetworkPolicyChecker
 import com.moneflect.part2.localai.download.NetworkState
+import com.moneflect.part2.localai.model.ModelDownloadState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
@@ -163,6 +165,33 @@ class Part2IntegrationBridgeTest {
         assertEquals(1, result.acceptedCount)
         assertEquals(1, harness.transactionDao.getAllActive().size)
         assertTrue(harness.auditDao.events.any { it.action == "IMPORT_STATEMENT_CSV" })
+    }
+
+    @Test
+    fun persistentGemmaModelIsAutoImportedWhenPresentInExternalDir() = runTest {
+        val missingDir = Files.createTempDirectory("part2-missing-parent").resolve("does-not-exist")
+        val emptyDir = Files.createTempDirectory("part2-empty-models")
+        val emptyHarness = createHarness()
+        assertFalse(emptyHarness.coordinator.detectAndImportPersistentModelIfNeeded(listOf(missingDir, emptyDir)))
+        assertTrue(emptyHarness.coordinator.aiModelState.value is ModelDownloadState.NotInstalled)
+
+        val externalDir = Files.createTempDirectory("part2-persistent-models")
+        val modelFile = externalDir.resolve("gemma-3-1b-it-int4.litertlm")
+        val payload = "dummy-litertlm-weights".toByteArray(Charsets.UTF_8)
+        Files.write(modelFile, payload)
+
+        val harness = createHarness()
+        val imported = harness.coordinator.detectAndImportPersistentModelIfNeeded(listOf(missingDir, externalDir))
+        assertTrue(imported)
+
+        val state = harness.coordinator.aiModelState.value
+        assertTrue(state is ModelDownloadState.Ready)
+        val readyState = state as ModelDownloadState.Ready
+        assertEquals("gemma-3-1b-it-int4.litertlm", readyState.installed.fileName)
+        assertEquals(payload.size.toLong(), readyState.installed.exactSizeBytes)
+
+        val secondAttempt = harness.coordinator.detectAndImportPersistentModelIfNeeded(listOf(externalDir))
+        assertFalse(secondAttempt)
     }
 
     private fun createHarness(

@@ -1,6 +1,8 @@
 package com.moneflect.app
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import com.moneflect.app.ui.navigation.MoneflectRoutes
 import com.moneflect.app.ui.navigation.PrimaryDestination
 import com.moneflect.app.ui.theme.DarkBackground
@@ -11,6 +13,7 @@ import com.moneflect.app.ui.theme.LightPrimary
 import com.moneflect.app.ui.theme.LightSecondary
 import com.moneflect.app.ui.theme.LightSurface
 import com.moneflect.app.ui.theme.LightTextPrimary
+import com.moneflect.app.ui.theme.MoneflectTypography
 import com.moneflect.app.ui.theme.ThemeMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -49,5 +52,13 @@ class ScaffoldSmokeTest {
         assertEquals(Color(0xFF151916), DarkBackground)
         assertEquals(Color(0xFF222B25), DarkSurface)
         assertEquals(Color(0xFFA5C4A9), DarkSecondary)
+    }
+
+    @Test
+    fun typographyHierarchyHasDistinctWeightsAndCompactBodySmall() {
+        assertEquals(FontWeight.Bold, MoneflectTypography.headlineSmall.fontWeight)
+        assertEquals(FontWeight.SemiBold, MoneflectTypography.titleMedium.fontWeight)
+        assertEquals(FontWeight.Light, MoneflectTypography.bodySmall.fontWeight)
+        assertEquals(11.sp, MoneflectTypography.bodySmall.fontSize)
     }
 }

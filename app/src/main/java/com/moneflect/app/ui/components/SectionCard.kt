@@ -64,7 +64,7 @@ fun SectionCard(
                             Text(
                                 text = subtitle,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MoneflectThemeTokens.extendedColors.mutedText,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f),
                             )
                         }
                     }
