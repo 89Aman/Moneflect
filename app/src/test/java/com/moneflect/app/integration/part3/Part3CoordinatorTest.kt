@@ -68,7 +68,7 @@ class Part3CoordinatorTest {
                 override suspend fun fetchLatestManifest(): OtaReleaseManifest = OtaReleaseManifest(
                     versionCode = 2,
                     versionName = "0.2.0",
-                    downloadUrl = "https://updates.moneflect.app/moneflect-0.2.0.apk",
+                    downloadUrl = "https://github.com/89Aman/Moneflect/releases/download/v0.2.0/app-release.apk",
                     sizeBytes = 1024L,
                     sha256Checksum = "a".repeat(64),
                     minAndroidSdk = 26,

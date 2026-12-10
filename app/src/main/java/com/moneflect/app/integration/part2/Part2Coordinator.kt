@@ -375,6 +375,7 @@ class Part2Coordinator(
             version = "1.0.0",
             exactSizeBytes = 529_000_000L,
             expectedSha256 = "0".repeat(64),
+            downloadUrl = "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/main/gemma-3-1b-it-int4.litertlm",
         )
 
         fun defaultPersistentModelDirs(context: Context): List<Path> = listOfNotNull(
@@ -444,6 +445,17 @@ private class HttpArtifactDownloader : ArtifactDownloader {
             readTimeout = 30_000
         }
         try {
+            val code = connection.responseCode
+            if (code == 401 || code == 403) {
+                throw IllegalStateException(
+                    "Accept the Gemma license on Hugging Face or place the .litertlm file in Downloads/Moneflect.",
+                )
+            }
+            if (code >= 400) {
+                throw IllegalStateException(
+                    "Download failed (HTTP $code). You can also place the .litertlm file in Downloads/Moneflect.",
+                )
+            }
             val total = connection.contentLengthLong.takeIf { it > 0L } ?: spec.exactSizeBytes
             connection.inputStream.use { input ->
                 copyStreamWithProgress(input, destinationFile, total, onProgress)

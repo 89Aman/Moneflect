@@ -1,7 +1,6 @@
 package com.moneflect.app.ui.screens.accounts
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -512,8 +511,7 @@ private fun AccountCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, extended.divider),
         modifier = Modifier
-            .fillMaxWidth()
-            .then(if (reducedMotion) Modifier else Modifier.animateContentSize(tween(220, easing = FastOutSlowInEasing))),
+            .fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -799,8 +797,7 @@ private fun CreditCardItemCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, extended.divider),
         modifier = Modifier
-            .fillMaxWidth()
-            .then(if (reducedMotion) Modifier else Modifier.animateContentSize(tween(220, easing = FastOutSlowInEasing))),
+            .fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(

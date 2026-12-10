@@ -76,14 +76,8 @@ data class SettingsUiState(
             SettingsAppIconItem(key = "wallet", label = "Wallet", tagline = "Everyday"),
             SettingsAppIconItem(key = "analytics", label = "Analytics", tagline = "Insights"),
             SettingsAppIconItem(key = "layers", label = "Layers", tagline = "Balanced"),
-            SettingsAppIconItem(key = "connections", label = "Connections", tagline = "Flow"),
-            SettingsAppIconItem(key = "security", label = "Security", tagline = "Vault"),
-            SettingsAppIconItem(key = "fourfold", label = "Fourfold", tagline = "Harmony"),
-            SettingsAppIconItem(key = "compass", label = "Compass", tagline = "Direction"),
             SettingsAppIconItem(key = "continuity", label = "Continuity", tagline = "Steady"),
-            SettingsAppIconItem(key = "progress", label = "Progress", tagline = "Momentum"),
             SettingsAppIconItem(key = "stack", label = "Stack", tagline = "Reserves"),
-            SettingsAppIconItem(key = "home_finance", label = "Home Finance", tagline = "Household"),
         )
 
         fun normalizeIconKey(raw: String?): String {
