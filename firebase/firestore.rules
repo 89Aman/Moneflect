@@ -17,7 +17,7 @@ rules_version = '2';
 //   - sha256Checksum: string (required, immutable, 64-char hex SHA-256)
 //   - encryptionVersion: int (required, immutable, 1..1000)
 //   - verificationState: string (required, one of 'PENDING', 'VERIFIED', 'FAILED')
-//   - keyBundleMetadata: map (required, <= 16 entries, must not contain plaintext secret/DEK keys)
+//   - keyBundleMetadata: map (required, strict schema for version, keyId, createdAtEpochMs, recoveryWrappedDek, optional deviceWrappedDek)
 //
 // ===============================================================
 
@@ -29,7 +29,14 @@ service cloud.firestore {
     // ===============================================================
 
     function isAuthenticated() {
-      return request.auth != null && request.auth.uid != null && request.auth.uid.size() > 0;
+      return request.auth != null
+        && request.auth.uid != null
+        && request.auth.uid.size() > 0
+        && request.auth.token.firebase.sign_in_provider != 'anonymous'
+        && (
+          request.auth.token.firebase.sign_in_provider == 'google.com'
+          || request.auth.token.email_verified == true
+        );
     }
 
     function isOwner(userId) {
@@ -54,18 +61,92 @@ service cloud.firestore {
         && state in ['PENDING', 'VERIFIED', 'FAILED'];
     }
 
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isValidWrappedKey(wk) {
+      return wk is map
+        && wk.keys().hasOnly(['ciphertextBase64', 'ivBase64', 'keyAlias', 'version'])
+        && wk.keys().hasAll(['ciphertextBase64', 'ivBase64', 'keyAlias', 'version'])
+        && isNonEmptyString(wk.ciphertextBase64, 512)
+        && isNonEmptyString(wk.ivBase64, 128)
+        && isNonEmptyString(wk.keyAlias, 128)
+        && wk.version is int
+        && wk.version >= 1
+        && wk.version <= 1000;
+    }
+
+    function isValidKdfParams(kdf) {
+      return kdf is map
+        && kdf.keys().hasOnly([
+          'algorithm',
+          'version',
+          'memoryKiB',
+          'iterations',
+          'parallelism',
+          'saltBase64',
+          'hashLengthBytes'
+        ])
+        && kdf.keys().hasAll([
+          'algorithm',
+          'version',
+          'memoryKiB',
+          'iterations',
+          'parallelism',
+          'saltBase64',
+          'hashLengthBytes'
+        ])
+        && isNonEmptyString(kdf.algorithm, 64)
+        && kdf.version is int
+        && kdf.version >= 1
+        && kdf.version <= 1000
+        && kdf.memoryKiB is int
+        && kdf.memoryKiB > 0
+        && kdf.memoryKiB <= 1048576
+        && kdf.iterations is int
+        && kdf.iterations > 0
+        && kdf.iterations <= 100
+        && kdf.parallelism is int
+        && kdf.parallelism > 0
+        && kdf.parallelism <= 64
+        && isNonEmptyString(kdf.saltBase64, 256)
+        && kdf.hashLengthBytes is int
+        && kdf.hashLengthBytes > 0
+        && kdf.hashLengthBytes <= 256;
+    }
+
+    function isValidRecoveryWrappedKey(rwk) {
+      return rwk is map
+        && rwk.keys().hasOnly(['kdfParams', 'wrappedDek'])
+        && rwk.keys().hasAll(['kdfParams', 'wrappedDek'])
+        && isValidKdfParams(rwk.kdfParams)
+        && isValidWrappedKey(rwk.wrappedDek);
+    }
+
     function isSafeKeyBundleMetadata(meta) {
       return meta is map
-        && meta.size() > 0
-        && meta.size() <= 16
-        && !meta.keys().hasAny([
-          'plaintextSecret',
-          'recoverySecret',
-          'rawDek',
-          'dek',
-          'password',
-          'passphrase'
-        ]);
+        && meta.keys().hasOnly([
+          'version',
+          'keyId',
+          'createdAtEpochMs',
+          'recoveryWrappedDek',
+          'deviceWrappedDek'
+        ])
+        && meta.keys().hasAll([
+          'version',
+          'keyId',
+          'createdAtEpochMs',
+          'recoveryWrappedDek'
+        ])
+        && meta.version is int
+        && meta.version >= 1
+        && meta.version <= 1000
+        && isNonEmptyString(meta.keyId, 128)
+        && meta.createdAtEpochMs is int
+        && meta.createdAtEpochMs > 0
+        && isValidRecoveryWrappedKey(meta.recoveryWrappedDek)
+        && (!('deviceWrappedDek' in meta) || isValidWrappedKey(meta.deviceWrappedDek));
     }
 
     function hasAllowedManifestKeys(data) {

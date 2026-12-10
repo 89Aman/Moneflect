@@ -11,7 +11,6 @@ android {
 
     defaultConfig {
         minSdk = 26
-        consumerProguardFiles("../../hardening/proguard-rules.pro")
     }
 
     buildFeatures {
