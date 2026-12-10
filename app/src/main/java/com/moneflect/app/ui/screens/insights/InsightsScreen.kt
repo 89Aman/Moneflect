@@ -186,7 +186,7 @@ private fun PeriodSelectorHeader(
                 color = MaterialTheme.colorScheme.onBackground,
             )
             Text(
-                text = "Computed locally from your encrypted ledger",
+                text = "Calculated on your phone",
                 style = MaterialTheme.typography.bodySmall,
                 color = extendedColors.mutedText,
             )

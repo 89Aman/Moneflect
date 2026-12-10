@@ -20,7 +20,7 @@ enum class AccountsSection(val label: String) {
     BANK_CASH("Bank & Cash"),
     CREDIT_CARDS("Credit Cards"),
     FIXED_DEPOSITS("Fixed Deposits"),
-    CIBIL("CIBIL"),
+    CIBIL("Credit Score"),
 }
 
 data class CreditCardUiModel(

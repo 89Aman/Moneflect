@@ -1,5 +1,7 @@
 package com.moneflect.app.ui.screens.activity
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -250,6 +252,9 @@ fun ActivityScreenContent(
             }
 
             // Quick date range + review chips
+            val dateRangeOptions = remember {
+                ActivityDateRange.entries.map { FilterChipOption(value = it, label = it.label) }
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -258,9 +263,7 @@ fun ActivityScreenContent(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 FilterChipRow(
-                    options = ActivityDateRange.entries.map {
-                        FilterChipOption(value = it, label = it.label)
-                    },
+                    options = dateRangeOptions,
                     selectedValue = uiState.filters.dateRange,
                     onSelect = onSelectDateRange,
                     modifier = Modifier.weight(1f),
@@ -283,7 +286,7 @@ fun ActivityScreenContent(
                         title = if (uiState.filters.activeFilterCount > 0 || uiState.filters.query.isNotBlank()) {
                             "No matching transactions"
                         } else {
-                            "Your ledger is empty"
+                            "No transactions yet"
                         },
                         message = if (uiState.filters.activeFilterCount > 0 || uiState.filters.query.isNotBlank()) {
                             "Try clearing one of your active filters or search terms."
@@ -304,6 +307,7 @@ fun ActivityScreenContent(
                     )
                 }
             } else {
+                val reducedMotion = MoneflectThemeTokens.isReducedMotion
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
@@ -321,6 +325,7 @@ fun ActivityScreenContent(
                         TransactionLedgerCard(
                             row = row,
                             onClick = { onOpenEdit(row.entity) },
+                            modifier = if (reducedMotion) Modifier else Modifier.animateItem(),
                         )
                     }
                 }
@@ -365,9 +370,11 @@ fun ActivityScreenContent(
 private fun TransactionLedgerCard(
     row: ActivityTransactionRowUi,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val extended = MoneflectThemeTokens.extendedColors
     val tx = row.entity
+    val dateText = remember(tx.transactionDate) { formatLedgerDate(tx.transactionDate) }
 
     val isCredit = tx.direction == TransactionDirections.CREDIT
     val signedAmount = if (isCredit) tx.amountMinor else -tx.amountMinor
@@ -393,7 +400,7 @@ private fun TransactionLedgerCard(
     }
 
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(16.dp),
@@ -454,7 +461,7 @@ private fun TransactionLedgerCard(
                         style = MaterialTheme.typography.titleSmall,
                     )
                     Text(
-                        text = formatLedgerDate(tx.transactionDate),
+                        text = dateText,
                         style = MaterialTheme.typography.labelSmall,
                         color = extended.mutedText,
                     )
@@ -492,8 +499,8 @@ private fun ActivityFilterSheet(
     onDismiss: () -> Unit,
 ) {
     PrimaryActionSheet(
-        title = "Filter Ledger",
-        subtitle = "Narrow transactions by account, category, merchant, or type",
+        title = "Filter Activity",
+        subtitle = "Filter by account, category, merchant, or type",
         onDismiss = onDismiss,
         primaryActionLabel = "Apply",
         onPrimaryAction = onDismiss,
@@ -525,28 +532,42 @@ private fun ActivityFilterSheet(
 
         HorizontalDivider(color = MoneflectThemeTokens.extendedColors.divider)
 
-        FilterSectionLabel("Account")
+    val accountOptions = remember(accounts) {
+        listOf(FilterChipOption<String?>(null, "All Accounts")) +
+            accounts.map { FilterChipOption<String?>(it.id, it.nickname) }
+    }
+    val typeOptions = remember {
+        listOf(FilterChipOption<String?>(null, "All Types")) +
+            ManualTransactionTypeOption.entries.map {
+                FilterChipOption<String?>(it.code, it.label)
+            }
+    }
+    val categoryOptions = remember(categories) {
+        listOf(FilterChipOption<String?>(null, "All Categories")) +
+            categories.map { FilterChipOption<String?>(it.id, it.name) }
+    }
+    val merchantOptions = remember(merchants) {
+        listOf(FilterChipOption<String?>(null, "All Merchants")) +
+            merchants.take(25).map { FilterChipOption<String?>(it, it) }
+    }
+
+    FilterSectionLabel("Account")
         FilterChipRow(
-            options = listOf(FilterChipOption<String?>(null, "All Accounts")) +
-                accounts.map { FilterChipOption<String?>(it.id, it.nickname) },
+            options = accountOptions,
             selectedValue = filters.accountId,
             onSelect = onSelectAccount,
         )
 
         FilterSectionLabel("Transaction Type")
         FilterChipRow(
-            options = listOf(FilterChipOption<String?>(null, "All Types")) +
-                ManualTransactionTypeOption.entries.map {
-                    FilterChipOption<String?>(it.code, it.label)
-                },
+            options = typeOptions,
             selectedValue = filters.transactionType,
             onSelect = onSelectType,
         )
 
         FilterSectionLabel("Category")
         FilterChipRow(
-            options = listOf(FilterChipOption<String?>(null, "All Categories")) +
-                categories.map { FilterChipOption<String?>(it.id, it.name) },
+            options = categoryOptions,
             selectedValue = filters.categoryId,
             onSelect = onSelectCategory,
         )
@@ -554,8 +575,7 @@ private fun ActivityFilterSheet(
         if (merchants.isNotEmpty()) {
             FilterSectionLabel("Merchant")
             FilterChipRow(
-                options = listOf(FilterChipOption<String?>(null, "All Merchants")) +
-                    merchants.take(25).map { FilterChipOption<String?>(it, it) },
+                options = merchantOptions,
                 selectedValue = filters.merchant,
                 onSelect = onSelectMerchant,
             )
@@ -582,7 +602,7 @@ private fun TransactionEditorSheet(
 
     PrimaryActionSheet(
         title = if (draft.isEditMode) "Edit Transaction" else "New Transaction",
-        subtitle = "Every change is recorded in the local audit trail",
+        subtitle = "All edits are saved to your history",
         onDismiss = onDismiss,
         primaryActionLabel = if (draft.isEditMode) "Save Changes" else "Add Transaction",
         onPrimaryAction = onSave,
@@ -590,19 +610,22 @@ private fun TransactionEditorSheet(
         secondaryActionLabel = "Cancel",
         onSecondaryAction = onDismiss,
     ) {
-        if (draft.errorMessage != null) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.errorContainer,
-            ) {
-                Text(
-                    text = draft.errorMessage,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                )
+        val reducedMotion = MoneflectThemeTokens.isReducedMotion
+        AnimatedVisibility(visible = draft.errorMessage != null) {
+            if (draft.errorMessage != null) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                ) {
+                    Text(
+                        text = draft.errorMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                    )
+                }
             }
         }
 
@@ -727,12 +750,12 @@ private fun TransactionEditorSheet(
             }
         }
 
-        FilterSectionLabel("Reconciliation Status")
+        FilterSectionLabel("Match Status")
         FilterChipRow(
             options = listOf(
-                FilterChipOption(ReconciliationStates.UNRECONCILED, "Unreconciled"),
-                FilterChipOption(ReconciliationStates.RECONCILED, "Reconciled"),
-                FilterChipOption(ReconciliationStates.MISMATCH, "Mismatch"),
+                FilterChipOption(ReconciliationStates.UNRECONCILED, "Unmatched"),
+                FilterChipOption(ReconciliationStates.RECONCILED, "Matched"),
+                FilterChipOption(ReconciliationStates.MISMATCH, "Needs check"),
             ),
             selectedValue = draft.reconciliationState,
             onSelect = { state -> onUpdateDraft { it.copy(reconciliationState = state) } },
@@ -768,65 +791,69 @@ private fun TransactionEditorSheet(
                 value = draft.auditReason,
                 onValueChange = { value -> onUpdateDraft { it.copy(auditReason = value) } },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("Edit / delete reason (optional audit note)") },
+                label = { Text("Reason for change (optional)") },
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
             )
 
             HorizontalDivider(color = extended.divider)
 
-            if (!confirmDelete) {
-                OutlinedButton(
-                    onClick = { confirmDelete = true },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error,
-                    ),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.DeleteOutline,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.size(6.dp))
-                    Text(text = "Soft-delete transaction", style = MaterialTheme.typography.labelLarge)
-                }
-            } else {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.errorContainer,
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+            Column(
+                modifier = if (reducedMotion) Modifier else Modifier.animateContentSize(),
+            ) {
+                if (!confirmDelete) {
+                    OutlinedButton(
+                        onClick = { confirmDelete = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error,
+                        ),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
                     ) {
-                        Text(
-                            text = "Confirm soft-delete? The entry will be hidden from the ledger and logged in the audit trail.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        Icon(
+                            imageVector = Icons.Outlined.DeleteOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = { confirmDelete = false },
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Text("Keep")
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    draft.editingId?.let { id ->
-                                        onSoftDelete(id, draft.auditReason)
-                                    }
-                                },
-                                modifier = Modifier.weight(1f),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    contentColor = MaterialTheme.colorScheme.error,
-                                ),
-                            ) {
-                                Text("Delete")
+                        Spacer(modifier = Modifier.size(6.dp))
+                        Text(text = "Remove transaction", style = MaterialTheme.typography.labelLarge)
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "Remove this transaction? It will be hidden from your activity list.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = { confirmDelete = false },
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text("Keep")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        draft.editingId?.let { id ->
+                                            onSoftDelete(id, draft.auditReason)
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        contentColor = MaterialTheme.colorScheme.error,
+                                    ),
+                                ) {
+                                    Text("Remove")
+                                }
                             }
                         }
                     }

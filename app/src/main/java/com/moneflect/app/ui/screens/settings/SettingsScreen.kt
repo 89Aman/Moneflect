@@ -3,6 +3,14 @@ package com.moneflect.app.ui.screens.settings
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -288,7 +296,7 @@ private fun SettingsContent(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Offline-first local ledger · Schema v${uiState.databaseSchemaVersion}",
+                    text = "Stored privately on your phone",
                     style = MaterialTheme.typography.bodySmall,
                     color = MoneflectThemeTokens.extendedColors.mutedText,
                 )
@@ -632,7 +640,7 @@ private fun PrivacyAndSecuritySection(
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "Encrypted SQLCipher DB",
+                            text = "Device Encryption",
                             style = MaterialTheme.typography.titleSmall,
                             color = if (uiState.isDatabaseEncrypted) {
                                 MaterialTheme.colorScheme.onSecondaryContainer
@@ -641,7 +649,11 @@ private fun PrivacyAndSecuritySection(
                             },
                         )
                         Text(
-                            text = "Android Keystore key · Schema v${uiState.databaseSchemaVersion}",
+                            text = if (uiState.isDatabaseEncrypted) {
+                                "Protected with your device's hardware security"
+                            } else {
+                                "Hardware encryption is currently turned off"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = if (uiState.isDatabaseEncrypted) {
                                 MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
@@ -653,7 +665,7 @@ private fun PrivacyAndSecuritySection(
                 }
 
                 StatusPillBadge(
-                    label = if (uiState.isDatabaseEncrypted) "Encrypted" else "Unencrypted",
+                    label = if (uiState.isDatabaseEncrypted) "Active" else "Off",
                     isActive = uiState.isDatabaseEncrypted,
                 )
             }
@@ -677,7 +689,7 @@ private fun PrivacyAndSecuritySection(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = "Require biometric or screen lock credential to open your ledger.",
+                    text = "Require fingerprint, face unlock, or phone PIN to open the app.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MoneflectThemeTokens.extendedColors.mutedText,
                 )
@@ -776,22 +788,18 @@ private fun PrivacyAndSecuritySection(
                         modifier = Modifier.size(16.dp),
                     )
                     Text(
-                        text = "Privacy-safe app switcher",
+                        text = "Privacy Shield",
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
                 Text(
-                    text = if (uiState.privacyScreenEnabled) {
-                        "FLAG_SECURE active: balances are masked in recents and screenshots are blocked."
-                    } else {
-                        "FLAG_SECURE disabled: app-switcher previews and screenshots are allowed."
-                    },
+                    text = "Hide balances in app switcher and block screenshots.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MoneflectThemeTokens.extendedColors.mutedText,
                 )
                 StatusPillBadge(
-                    label = if (uiState.privacyScreenEnabled) "FLAG_SECURE Active" else "FLAG_SECURE Off",
+                    label = if (uiState.privacyScreenEnabled) "Active" else "Off",
                     isActive = uiState.privacyScreenEnabled,
                 )
             }
@@ -810,9 +818,13 @@ private fun LocalDataAndExportSection(
     onExportCsv: () -> Unit,
     onClearExportStatus: () -> Unit,
 ) {
+    val reducedMotion = MoneflectThemeTokens.isReducedMotion
     SectionCard(
-        title = "Local Data & Export",
-        subtitle = "Export your offline ledger without encryption keys or raw message bodies",
+        title = "Export Your Data",
+        subtitle = "Save a private copy of your financial records",
+        modifier = if (reducedMotion) Modifier else Modifier.animateContentSize(
+            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        ),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -843,7 +855,7 @@ private fun LocalDataAndExportSection(
                 }
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Export JSON",
+                    text = "Backup File",
                     style = MaterialTheme.typography.labelLarge,
                 )
             }
@@ -870,48 +882,52 @@ private fun LocalDataAndExportSection(
                 }
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Export CSV",
+                    text = "Spreadsheet (CSV)",
                     style = MaterialTheme.typography.labelLarge,
                 )
             }
         }
 
-        uiState.lastExport?.let { confirmation ->
-            ExportConfirmationBanner(
-                confirmation = confirmation,
-                onDismiss = onClearExportStatus,
-            )
+        SettingsAnimatedBanner(visible = uiState.lastExport != null, reducedMotion = reducedMotion) {
+            uiState.lastExport?.let { confirmation ->
+                ExportConfirmationBanner(
+                    confirmation = confirmation,
+                    onDismiss = onClearExportStatus,
+                )
+            }
         }
 
-        uiState.exportError?.let { errorMessage ->
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.errorContainer,
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+        SettingsAnimatedBanner(visible = uiState.exportError != null, reducedMotion = reducedMotion) {
+            uiState.exportError?.let { errorMessage ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
                 ) {
-                    Text(
-                        text = errorMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.weight(1f),
-                    )
-                    IconButton(
-                        onClick = onClearExportStatus,
-                        modifier = Modifier.size(28.dp),
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Dismiss export error",
-                            tint = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.size(16.dp),
+                        Text(
+                            text = errorMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.weight(1f),
                         )
+                        IconButton(
+                            onClick = onClearExportStatus,
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Dismiss export error",
+                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -954,7 +970,7 @@ private fun ExportConfirmationBanner(
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "${confirmation.format.label} export complete",
+                        text = "${confirmation.format.label} saved",
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
@@ -1066,21 +1082,21 @@ private fun DataSourcesSection(
                 ),
                 DataSourceSummary(
                     sourceType = SourceType.STATEMENT_CSV,
-                    label = "Statement Import (CSV)",
+                    label = "Bank Statement (CSV)",
                     isEnabled = true,
                     permissionStatus = PermissionStatus.GRANTED,
                     syncStatus = SyncStatus.IDLE,
                 ),
                 DataSourceSummary(
                     sourceType = SourceType.STATEMENT_PDF,
-                    label = "Statement Import (PDF)",
+                    label = "Bank Statement (PDF)",
                     isEnabled = true,
                     permissionStatus = PermissionStatus.GRANTED,
                     syncStatus = SyncStatus.IDLE,
                 ),
                 DataSourceSummary(
                     sourceType = SourceType.CIBIL_PDF,
-                    label = "CIBIL Report (PDF)",
+                    label = "Credit Report (PDF)",
                     isEnabled = true,
                     permissionStatus = PermissionStatus.GRANTED,
                     syncStatus = SyncStatus.IDLE,
@@ -1088,10 +1104,14 @@ private fun DataSourcesSection(
             )
         }
     }
+    val reducedMotion = MoneflectThemeTokens.isReducedMotion
 
     SectionCard(
         title = "Data Sources & Sync",
-        subtitle = "Gmail alerts, banking notifications, and SAF statement import",
+        subtitle = "Bank emails, notifications, and statement imports",
+        modifier = if (reducedMotion) Modifier else Modifier.animateContentSize(
+            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        ),
     ) {
         sources.forEachIndexed { index, source ->
             if (index > 0) {
@@ -1116,8 +1136,21 @@ private fun DataSourcesSection(
                     val lastSyncLabel = source.lastSyncAtEpochMillis?.let { ts ->
                         SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date(ts))
                     } ?: "Never synced"
+                    val isSaf = source.sourceType == SourceType.STATEMENT_CSV ||
+                        source.sourceType == SourceType.STATEMENT_PDF ||
+                        source.sourceType == SourceType.CIBIL_PDF
+                    val friendlyStatus = when {
+                        isSaf -> "Ready to import"
+                        source.syncStatus == SyncStatus.SYNCING -> "Syncing..."
+                        source.syncStatus == SyncStatus.FAILED -> "Needs attention"
+                        source.isEnabled && source.permissionStatus == PermissionStatus.GRANTED ->
+                            "Connected · $lastSyncLabel"
+                        source.isEnabled && source.permissionStatus == PermissionStatus.DENIED ->
+                            "Permission needed"
+                        else -> "Turned off"
+                    }
                     Text(
-                        text = "${source.permissionStatus.name} · ${source.syncStatus.name} · $lastSyncLabel",
+                        text = friendlyStatus,
                         style = MaterialTheme.typography.bodySmall,
                         color = MoneflectThemeTokens.extendedColors.mutedText,
                     )
@@ -1160,35 +1193,37 @@ private fun DataSourcesSection(
             }
         }
 
-        uiState.syncStatusMessage?.let { message ->
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+        SettingsAnimatedBanner(visible = uiState.syncStatusMessage != null, reducedMotion = reducedMotion) {
+            uiState.syncStatusMessage?.let { message ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
                 ) {
-                    Text(
-                        text = message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.weight(1f),
-                    )
-                    IconButton(
-                        onClick = onClearSyncStatusMessage,
-                        modifier = Modifier.size(28.dp),
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Dismiss sync status",
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(16.dp),
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.weight(1f),
                         )
+                        IconButton(
+                            onClick = onClearSyncStatusMessage,
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Dismiss sync status",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -1218,8 +1253,11 @@ private fun OnDeviceAiSection(
     }
 
     SectionCard(
-        title = "On-Device AI",
-        subtitle = "Optional Gemma 3 1B model for ambiguous transaction categorization",
+        title = "Smart Categorization",
+        subtitle = "Helps sort tricky transactions automatically on your phone.",
+        modifier = if (reducedMotion) Modifier else Modifier.animateContentSize(
+            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        ),
         trailing = {
             StatusPillBadge(
                 label = statusBadge,
@@ -1247,12 +1285,12 @@ private fun OnDeviceAiSection(
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "Enable AI fallback",
+                        text = "Automatic sorting",
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = "Deterministic parsers always run first; runs locally on device.",
+                        text = "Runs privately on your phone without sending data.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MoneflectThemeTokens.extendedColors.mutedText,
                     )
@@ -1284,7 +1322,7 @@ private fun OnDeviceAiSection(
             val pct = (modelState.progressFraction * 100.0).toInt().coerceIn(0, 100)
             if (reducedMotion) {
                 Text(
-                    text = "Downloading Gemma 3 1B: $pct%",
+                    text = "Downloading language model: $pct%",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -1347,7 +1385,7 @@ private fun OnDeviceAiSection(
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Download Gemma 3 1B", style = MaterialTheme.typography.labelLarge)
+                        Text("Download Smart Model", style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
@@ -1367,13 +1405,17 @@ private fun CloudBackupAndUpdatesSection(
     onClearCloudMessages: () -> Unit,
 ) {
     val cloud = uiState.cloudBackupStatus
+    val reducedMotion = MoneflectThemeTokens.isReducedMotion
     var showBackupSecretDialog by remember { mutableStateOf(false) }
     var showRestoreSecretDialog by remember { mutableStateOf(false) }
     var secretInput by remember { mutableStateOf("") }
 
     SectionCard(
         title = "Cloud Backup & Updates",
-        subtitle = "Zero-knowledge encrypted Firebase backup and signed OTA updates",
+        subtitle = "Encrypted cloud backup and app updates",
+        modifier = if (reducedMotion) Modifier else Modifier.animateContentSize(
+            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        ),
         trailing = {
             StatusPillBadge(
                 label = if (cloud.isSignedIn) "Connected" else "Offline",
@@ -1385,7 +1427,7 @@ private fun CloudBackupAndUpdatesSection(
             text = if (cloud.isSignedIn) {
                 "${cloud.userEmail ?: "Signed in"} · ${cloud.cloudBackups.size} cloud backup(s)"
             } else {
-                "Sign in to enable encrypted Firebase backups."
+                "Sign in to turn on encrypted cloud backups."
             },
             style = MaterialTheme.typography.bodySmall,
             color = MoneflectThemeTokens.extendedColors.mutedText,
@@ -1455,17 +1497,17 @@ private fun CloudBackupAndUpdatesSection(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
-                    text = "App Updates (OTA)",
+                    text = "App Updates",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 val otaLabel = when (val ota = cloud.otaState) {
-                    OtaUpgradeState.Idle -> "Verify SHA-256 & Ed25519 signed releases"
-                    OtaUpgradeState.Checking -> "Checking release manifest..."
+                    OtaUpgradeState.Idle -> "Check for verified new versions"
+                    OtaUpgradeState.Checking -> "Checking for updates..."
                     OtaUpgradeState.UpToDate -> "You are on the latest version"
                     is OtaUpgradeState.UpdateAvailable -> "Update available: v${ota.manifest.versionName}"
                     is OtaUpgradeState.Downloading -> "Downloading update..."
-                    is OtaUpgradeState.Verifying -> "Verifying checksum and signature..."
+                    is OtaUpgradeState.Verifying -> "Verifying update..."
                     is OtaUpgradeState.ReadyToInstall -> "Verified v${ota.manifest.versionName} ready to install"
                     is OtaUpgradeState.Error -> ota.message
                 }
@@ -1519,69 +1561,73 @@ private fun CloudBackupAndUpdatesSection(
             }
         }
 
-        cloud.statusMessage?.let { status ->
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+        SettingsAnimatedBanner(visible = cloud.statusMessage != null, reducedMotion = reducedMotion) {
+            cloud.statusMessage?.let { status ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
                 ) {
-                    Text(
-                        text = status,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.weight(1f),
-                    )
-                    IconButton(
-                        onClick = onClearCloudMessages,
-                        modifier = Modifier.size(28.dp),
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Dismiss cloud status",
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(16.dp),
+                        Text(
+                            text = status,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.weight(1f),
                         )
+                        IconButton(
+                            onClick = onClearCloudMessages,
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Dismiss cloud status",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
                     }
                 }
             }
         }
 
-        cloud.errorMessage?.let { error ->
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.errorContainer,
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+        SettingsAnimatedBanner(visible = cloud.errorMessage != null, reducedMotion = reducedMotion) {
+            cloud.errorMessage?.let { error ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
                 ) {
-                    Text(
-                        text = error,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.weight(1f),
-                    )
-                    IconButton(
-                        onClick = onClearCloudMessages,
-                        modifier = Modifier.size(28.dp),
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Dismiss cloud error",
-                            tint = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.size(16.dp),
+                        Text(
+                            text = error,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.weight(1f),
                         )
+                        IconButton(
+                            onClick = onClearCloudMessages,
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Dismiss cloud error",
+                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -1591,17 +1637,17 @@ private fun CloudBackupAndUpdatesSection(
     if (showBackupSecretDialog) {
         AlertDialog(
             onDismissRequest = { showBackupSecretDialog = false },
-            title = { Text("Recovery Secret") },
+            title = { Text("Backup Passphrase") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Enter your recovery secret (min 12 chars) to wrap the backup key.",
+                        text = "Enter a passphrase (at least 12 characters) to protect your cloud backup.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     OutlinedTextField(
                         value = secretInput,
                         onValueChange = { secretInput = it },
-                        label = { Text("Recovery secret") },
+                        label = { Text("Backup passphrase") },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                     )
@@ -1635,13 +1681,13 @@ private fun CloudBackupAndUpdatesSection(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Optional: enter recovery secret if restoring on a new device.",
+                        text = "Optional: enter your backup passphrase if restoring on a new phone.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     OutlinedTextField(
                         value = secretInput,
                         onValueChange = { secretInput = it },
-                        label = { Text("Recovery secret (optional)") },
+                        label = { Text("Backup passphrase (optional)") },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                     )
@@ -1665,5 +1711,28 @@ private fun CloudBackupAndUpdatesSection(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun SettingsAnimatedBanner(
+    visible: Boolean,
+    reducedMotion: Boolean,
+    content: @Composable () -> Unit,
+) {
+    if (reducedMotion) {
+        if (visible) {
+            content()
+        }
+    } else {
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)) +
+                expandVertically(animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)),
+            exit = fadeOut(animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)) +
+                shrinkVertically(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)),
+        ) {
+            content()
+        }
     }
 }

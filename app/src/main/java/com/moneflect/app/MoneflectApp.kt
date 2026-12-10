@@ -6,8 +6,14 @@ import com.google.firebase.appcheck.AppCheckProviderFactory
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.moneflect.app.di.AppContainer
 import com.moneflect.app.ui.theme.ThemePreferences
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class MoneflectApp : Application() {
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     val container: AppContainer by lazy {
         AppContainer(applicationContext)
     }
@@ -17,8 +23,10 @@ class MoneflectApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        initFirebase()
-        container.part2Coordinator
+        appScope.launch {
+            initFirebase()
+            container.part2Coordinator
+        }
     }
 
     private fun initFirebase() {

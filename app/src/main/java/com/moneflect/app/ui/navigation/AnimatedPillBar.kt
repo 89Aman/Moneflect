@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,10 +40,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.moneflect.app.ui.theme.MoneflectThemeTokens
-import kotlin.math.roundToInt
 
 private const val SLIDE_DURATION_MS = 220
 private const val SHRINK_DURATION_MS = 85
@@ -124,18 +121,13 @@ fun AnimatedPillBar(
             ) {
                 val tabWidth = maxWidth / destinations.size
 
-                // Sliding white active pill with subtle shrink-then-expand (no overshoot)
+                // Sliding white active pill with subtle shrink-then-expand (no overshoot, GPU-only)
                 Box(
                     modifier = Modifier
-                        .offset {
-                            IntOffset(
-                                x = (animatedIndex * tabWidth.toPx()).roundToInt(),
-                                y = 0,
-                            )
-                        }
                         .width(tabWidth)
                         .fillMaxHeight()
                         .graphicsLayer {
+                            translationX = animatedIndex * tabWidth.toPx()
                             val scale = if (reducedMotion) 1f else pillScale.value
                             scaleX = scale
                             scaleY = scale
