@@ -285,8 +285,15 @@ class SettingsViewModel(
         part2Coordinator?.setAiWifiOnly(wifiOnly)
     }
 
-    fun startAiModelDownload() {
-        part2Coordinator?.startAiModelDownload(viewModelScope)
+    fun startAiModelDownload(huggingFaceToken: String? = null) {
+        part2Coordinator?.startAiModelDownload(viewModelScope, huggingFaceToken)
+    }
+
+    fun importAiModel(uri: String, displayName: String? = null) {
+        val coordinator = part2Coordinator ?: return
+        viewModelScope.launch {
+            coordinator.importAiModelFromUri(uri = uri, displayName = displayName)
+        }
     }
 
     fun cancelAiModelDownload() {

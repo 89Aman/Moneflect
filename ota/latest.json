@@ -1,11 +1,11 @@
 {
-  "versionCode": 1,
-  "versionName": "0.1.0",
-  "downloadUrl": "https://github.com/89Aman/Moneflect/releases/download/v0.1.0/app-release.apk",
-  "sha256Checksum": "b92f74556fcc565f9ef6234e78ffacdd96e370b13ecb0379477a04e34448a452",
-  "sizeBytes": 13996564,
+  "versionCode": 2,
+  "versionName": "0.1.1",
+  "downloadUrl": "https://github.com/89Aman/Moneflect/releases/download/v0.1.1/app-release.apk",
+  "sha256Checksum": "6d65c7678f6dc7686d301370096e630eab9c9b22be59acc8896da06959b4f6c8",
+  "sizeBytes": 14013020,
   "minAndroidSdk": 26,
-  "releaseNotes": "Signed R8 release with collapsible Settings, 6 launcher icons, GitHub OTA manifest, and Gemma 3 1B download URL.",
-  "publishedAtEpochMs": 1796911200000,
+  "releaseNotes": "In-app Gemma .litertlm file importer, optional Hugging Face token download, and Gemma license shortcut.",
+  "publishedAtEpochMs": 1796918400000,
   "mandatory": false
 }

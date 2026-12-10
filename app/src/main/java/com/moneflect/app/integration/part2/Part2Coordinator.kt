@@ -87,9 +87,9 @@ class Part2Coordinator(
     private val cibilSnapshotDao: CibilSnapshotDao,
     settingsRepository: SettingsRepository,
     modelsDir: Path,
-    documentOpener: SafDocumentOpener,
+    private val documentOpener: SafDocumentOpener,
     networkPolicyChecker: NetworkPolicyChecker,
-    artifactDownloader: ArtifactDownloader,
+    private val artifactDownloader: ArtifactDownloader,
     gmailApiClient: GmailApiClient? = null,
     liteRtLmRuntime: LiteRtLmRuntime = UnconfiguredLiteRtLmRuntime(),
     memoryMonitor: MemoryMonitor = DefaultMemoryMonitor(),
@@ -289,9 +289,47 @@ class Part2Coordinator(
         modelArtifactManager.setWifiOnly(wifiOnly)
     }
 
-    fun startAiModelDownload(scope: CoroutineScope) {
+    fun startAiModelDownload(scope: CoroutineScope, huggingFaceToken: String? = null) {
+        (artifactDownloader as? HttpArtifactDownloader)?.bearerToken = huggingFaceToken?.trim()?.takeIf { it.isNotEmpty() }
         modelArtifactManager.startDownload(scope = scope, userConfirmed = true)
     }
+
+    suspend fun importAiModelFromUri(uri: String, displayName: String? = null): Boolean =
+        withContext(Dispatchers.IO) {
+            val rawName = displayName?.substringAfterLast('/')?.trim().orEmpty()
+            val safeName = if (rawName.endsWith(".litertlm") && !rawName.contains("..")) {
+                rawName
+            } else {
+                DEFAULT_GEMMA_SPEC.fileName
+            }
+            val stagingDir = modelArtifactManager.runtimeCacheDir.parent.resolve("staging")
+            Files.createDirectories(stagingDir)
+            val stagedFile = stagingDir.resolve("import-${UUID.randomUUID()}.litertlm")
+            try {
+                documentOpener.openInputStream(uri).use { input ->
+                    Files.newOutputStream(stagedFile).use { output ->
+                        input.copyTo(output, bufferSize = 64 * 1024)
+                    }
+                }
+                val sizeBytes = Files.size(stagedFile)
+                if (sizeBytes <= 0L) return@withContext false
+                val sha256 = Sha256Verifier.computeSha256Hex(stagedFile)
+                val spec = DEFAULT_GEMMA_SPEC.copy(
+                    fileName = safeName,
+                    exactSizeBytes = sizeBytes,
+                    expectedSha256 = sha256,
+                )
+                modelArtifactManager.sideloadModel(
+                    sourceFile = stagedFile,
+                    spec = spec,
+                    userConfirmed = true,
+                ) is ModelDownloadState.Ready
+            } catch (_: Exception) {
+                false
+            } finally {
+                runCatching { Files.deleteIfExists(stagedFile) }
+            }
+        }
 
     fun cancelAiModelDownload() {
         modelArtifactManager.cancelDownload()
@@ -433,6 +471,9 @@ private class AndroidNetworkPolicyChecker(private val context: Context) : Networ
 }
 
 private class HttpArtifactDownloader : ArtifactDownloader {
+    @Volatile
+    var bearerToken: String? = null
+
     override suspend fun download(
         spec: ModelArtifactSpec,
         destinationFile: Path,
@@ -443,6 +484,9 @@ private class HttpArtifactDownloader : ArtifactDownloader {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000
             readTimeout = 30_000
+            bearerToken?.let { token ->
+                setRequestProperty("Authorization", "Bearer $token")
+            }
         }
         try {
             val code = connection.responseCode

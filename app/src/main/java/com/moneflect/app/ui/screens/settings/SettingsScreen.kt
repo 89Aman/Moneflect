@@ -1,5 +1,6 @@
 package com.moneflect.app.ui.screens.settings
 
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -138,6 +139,15 @@ fun SettingsScreen(
         }
     }
 
+    val aiModelLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val fileName = uri.lastPathSegment?.substringAfterLast('/')
+            viewModel.importAiModel(uri = uri.toString(), displayName = fileName)
+        }
+    }
+
     SettingsContent(
         uiState = uiState,
         themeMode = themeMode,
@@ -169,6 +179,17 @@ fun SettingsScreen(
         onSetAiEnabled = viewModel::setAiEnabled,
         onSetAiWifiOnly = viewModel::setAiWifiOnly,
         onStartAiModelDownload = viewModel::startAiModelDownload,
+        onImportAiModel = { aiModelLauncher.launch(arrayOf("*/*")) },
+        onOpenGemmaLicensePage = {
+            runCatching {
+                context.startActivity(
+                    Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse("https://huggingface.co/litert-community/Gemma3-1B-IT"),
+                    ),
+                )
+            }
+        },
         onCancelAiModelDownload = viewModel::cancelAiModelDownload,
         onDeleteAiModel = viewModel::deleteAiModel,
         onRunCloudBackup = viewModel::runCloudBackup,
@@ -202,7 +223,9 @@ private fun SettingsContent(
     onClearSyncStatusMessage: () -> Unit,
     onSetAiEnabled: (Boolean) -> Unit,
     onSetAiWifiOnly: (Boolean) -> Unit,
-    onStartAiModelDownload: () -> Unit,
+    onStartAiModelDownload: (String?) -> Unit,
+    onImportAiModel: () -> Unit,
+    onOpenGemmaLicensePage: () -> Unit,
     onCancelAiModelDownload: () -> Unit,
     onDeleteAiModel: () -> Unit,
     onRunCloudBackup: (String) -> Unit,
@@ -256,6 +279,8 @@ private fun SettingsContent(
                 onSetAiEnabled = onSetAiEnabled,
                 onSetAiWifiOnly = onSetAiWifiOnly,
                 onStartAiModelDownload = onStartAiModelDownload,
+                onImportAiModel = onImportAiModel,
+                onOpenGemmaLicensePage = onOpenGemmaLicensePage,
                 onCancelAiModelDownload = onCancelAiModelDownload,
                 onDeleteAiModel = onDeleteAiModel,
                 expanded = aiExpanded,
@@ -1257,13 +1282,17 @@ private fun OnDeviceAiSection(
     uiState: SettingsUiState,
     onSetAiEnabled: (Boolean) -> Unit,
     onSetAiWifiOnly: (Boolean) -> Unit,
-    onStartAiModelDownload: () -> Unit,
+    onStartAiModelDownload: (String?) -> Unit,
+    onImportAiModel: () -> Unit,
+    onOpenGemmaLicensePage: () -> Unit,
     onCancelAiModelDownload: () -> Unit,
     onDeleteAiModel: () -> Unit,
     expanded: Boolean,
     onToggleExpanded: () -> Unit,
 ) {
     val reducedMotion = MoneflectThemeTokens.isReducedMotion
+    var hfTokenInput by remember { mutableStateOf("") }
+    var showTokenField by remember { mutableStateOf(false) }
     val modelState = uiState.aiModelState
     val statusBadge = when (modelState) {
         is ModelDownloadState.Ready -> "Ready"
@@ -1397,18 +1426,59 @@ private fun OnDeviceAiSection(
                 }
 
                 else -> {
-                    Button(
-                        onClick = onStartAiModelDownload,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp),
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Download,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Download Smart Model", style = MaterialTheme.typography.labelLarge)
+                        if (showTokenField) {
+                            OutlinedTextField(
+                                value = hfTokenInput,
+                                onValueChange = { hfTokenInput = it },
+                                label = { Text("Hugging Face token (optional)") },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Button(
+                                onClick = { onStartAiModelDownload(hfTokenInput.takeIf { it.isNotBlank() }) },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Download,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Download", style = MaterialTheme.typography.labelLarge)
+                            }
+                            OutlinedButton(
+                                onClick = onImportAiModel,
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp),
+                            ) {
+                                Text("Import File", style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            TextButton(onClick = onOpenGemmaLicensePage) {
+                                Text("Accept Gemma License", style = MaterialTheme.typography.labelMedium)
+                            }
+                            TextButton(onClick = { showTokenField = !showTokenField }) {
+                                Text(
+                                    text = if (showTokenField) "Hide token" else "Use HF token",
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            }
+                        }
                     }
                 }
             }
