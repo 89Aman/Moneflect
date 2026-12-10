@@ -31,6 +31,8 @@ import com.moneflect.backup.crypto.DekUnlockMethod
 import com.moneflect.backup.crypto.DeviceKeyStore
 import com.moneflect.backup.crypto.LocalBackupEngine
 import com.moneflect.backup.crypto.RestoreResult
+import com.moneflect.backup.crypto.WrappedKey
+import com.moneflect.backup.crypto.wipe
 import com.moneflect.ota.ApkInstallLaunchResult
 import com.moneflect.ota.ApkInstaller
 import com.moneflect.ota.HttpsJsonManifestSource
@@ -45,7 +47,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 import java.io.File
+import java.security.SecureRandom
+import java.util.Base64
 
 data class Part3BackupStatus(
     val isSignedIn: Boolean = false,
@@ -191,6 +196,41 @@ class Part3Coordinator(
         } finally {
             recoverySecret.fill('\u0000')
         }
+    }
+
+    suspend fun runScheduledDeviceBackup(
+        retentionCount: Int = BackupScheduleConfig.DEFAULT_RETENTION_COUNT,
+    ): Result<CloudBackupResult> {
+        if (authProvider.currentUser() == null) {
+            return Result.failure(IllegalStateException("Not signed in to cloud backup"))
+        }
+        val rawSecret = withContext(ioDispatcher) {
+            loadOrCreateScheduledBackupSecret()
+        }
+        val secretChars = try {
+            Base64.getEncoder().encodeToString(rawSecret).toCharArray()
+        } finally {
+            rawSecret.wipe()
+        }
+        return try {
+            runEncryptedBackup(secretChars, retentionCount)
+        } finally {
+            secretChars.fill('\u0000')
+        }
+    }
+
+    private fun loadOrCreateScheduledBackupSecret(): ByteArray {
+        val keyFile = File(workingDir, "scheduled_backup_key.json")
+        if (keyFile.exists()) {
+            val wrapped = Json.decodeFromString(WrappedKey.serializer(), keyFile.readText())
+            return deviceKeyStore.unwrapDek(wrapped)
+        }
+        val secret = ByteArray(BackupKeyManager.DEK_BYTES)
+        SecureRandom().nextBytes(secret)
+        val wrapped = deviceKeyStore.wrapDek(secret)
+        workingDir.mkdirs()
+        keyFile.writeText(Json.encodeToString(WrappedKey.serializer(), wrapped))
+        return secret
     }
 
     suspend fun restoreLatestBackup(

@@ -203,6 +203,16 @@ class Part2Coordinator(
         _allowedBankingPackages.value = sourceSettingsManager.getAllowedBankingApps()
     }
 
+    suspend fun runFullScanNow() {
+        detectAndImportPersistentModelIfNeeded()
+        refreshSources()
+        if (_sourceSnapshots.value.any { it.sourceType == SourceType.GMAIL && it.isEnabled }) {
+            syncNow(SourceType.GMAIL)
+        }
+        refreshSources()
+        _lastSyncMessage.value = "Full phone scan complete."
+    }
+
     suspend fun setSourceEnabled(
         sourceType: SourceType,
         enabled: Boolean,

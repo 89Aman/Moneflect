@@ -36,7 +36,13 @@ class SettingsRepository(
     fun observePrivacyScreenEnabled(): Flow<Boolean> =
         appSettingDao.observeValue(AppSettingKeys.PRIVACY_SCREEN_ENABLED).map { it != "false" }
 
+    fun observeString(key: String, defaultValue: String = ""): Flow<String> =
+        appSettingDao.observeValue(key).map { it ?: defaultValue }
+
     suspend fun getSetting(key: String): String? = appSettingDao.getValue(key)
+
+    suspend fun setString(key: String, value: String, recordAudit: Boolean = false) =
+        setSetting(key, value, recordAudit = recordAudit)
 
     suspend fun setSetting(key: String, value: String, recordAudit: Boolean = false) {
         val now = clockMs()

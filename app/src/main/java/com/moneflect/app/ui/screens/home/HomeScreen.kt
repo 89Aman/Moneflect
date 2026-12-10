@@ -26,12 +26,14 @@ import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -68,6 +70,8 @@ fun HomeScreen(
     onNavigateToActivity: () -> Unit = {},
     onNavigateToAccounts: () -> Unit = {},
     onNavigateToInsights: () -> Unit = {},
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -77,10 +81,13 @@ fun HomeScreen(
         onNavigateToActivity = onNavigateToActivity,
         onNavigateToAccounts = onNavigateToAccounts,
         onNavigateToInsights = onNavigateToInsights,
+        isRefreshing = isRefreshing,
+        onRefresh = onRefresh,
         modifier = modifier,
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreenContent(
     uiState: HomeUiState,
@@ -88,15 +95,22 @@ fun HomeScreenContent(
     onNavigateToActivity: () -> Unit = {},
     onNavigateToAccounts: () -> Unit = {},
     onNavigateToInsights: () -> Unit = {},
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+    PullToRefreshBox(
+        isRefreshing = isRefreshing,
+        onRefresh = onRefresh,
+        modifier = modifier.fillMaxSize(),
     ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
         item(key = "net_worth") {
             NetWorthCard(netWorth = uiState.netWorth)
         }
@@ -107,6 +121,20 @@ fun HomeScreenContent(
                 cashflow = uiState.cashflow,
                 onSelectPeriod = onSelectPeriod,
             )
+        }
+
+        if (uiState.accountSnapshots.isEmpty() && uiState.creditCardSnapshots.isEmpty()) {
+            item(key = "full_scan_prompt") {
+                SectionCard(
+                    title = "Scan Phone for Accounts",
+                    subtitle = "Automatically fetch your bank accounts, cards, and recent alerts.",
+                    trailing = {
+                        TextButton(onClick = onRefresh) {
+                            Text("Run Full Scan", style = MaterialTheme.typography.labelLarge)
+                        }
+                    },
+                ) {}
+            }
         }
 
         if (uiState.awaitingReviewCount > 0) {
@@ -150,6 +178,7 @@ fun HomeScreenContent(
         item(key = "bottom_spacer") {
             Spacer(modifier = Modifier.height(12.dp))
         }
+    }
     }
 }
 

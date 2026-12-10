@@ -1,11 +1,11 @@
 {
-  "versionCode": 4,
-  "versionName": "0.1.3",
-  "downloadUrl": "https://github.com/89Aman/Moneflect/releases/download/v0.1.3/app-release.apk",
-  "sha256Checksum": "0fe3515b02d2756955f091307b4addbf05346f517844d6da99f92cbb305041cf",
-  "sizeBytes": 14029546,
+  "versionCode": 5,
+  "versionName": "0.1.4",
+  "downloadUrl": "https://github.com/89Aman/Moneflect/releases/download/v0.1.4/app-release.apk",
+  "sha256Checksum": "2ce97b148db6b253cbbe0e525a59334e2b2ddb1ed910fb49cf773b9b53c0e03d",
+  "sizeBytes": 14045930,
   "minAndroidSdk": 26,
-  "releaseNotes": "Fixed file-picker requestCode crash (fragment-ktx 1.8.6) and fixed OTA download progress + unknown-sources permission prompt.",
-  "publishedAtEpochMs": 1796922000000,
+  "releaseNotes": "Daily 12:00 PM phone scan, weekly/monthly cloud backup schedule, Home pull-to-refresh sync, and manual Full Scan Now.",
+  "publishedAtEpochMs": 1796925000000,
   "mandatory": false
 }

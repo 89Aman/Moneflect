@@ -58,6 +58,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -95,6 +96,8 @@ import com.moneflect.app.ui.theme.LightPrimary
 import com.moneflect.app.ui.theme.LightSecondary
 import com.moneflect.app.ui.theme.MoneflectThemeTokens
 import com.moneflect.app.ui.theme.ThemeMode
+import com.moneflect.backup.cloud.BackupScheduleConfig
+import com.moneflect.backup.cloud.BackupWorkScheduler
 import com.moneflect.ota.OtaReleaseManifest
 import com.moneflect.ota.OtaUpgradeState
 import com.moneflect.part2.contracts.model.PermissionStatus
@@ -176,6 +179,7 @@ fun SettingsScreen(
             }
         },
         onClearSyncStatusMessage = viewModel::clearSyncStatusMessage,
+        onRunFullScanNow = viewModel::runFullScanNow,
         onSetAiEnabled = viewModel::setAiEnabled,
         onSetAiWifiOnly = viewModel::setAiWifiOnly,
         onStartAiModelDownload = viewModel::startAiModelDownload,
@@ -195,6 +199,17 @@ fun SettingsScreen(
         onRunCloudBackup = viewModel::runCloudBackup,
         onRestoreLatestCloudBackup = viewModel::restoreLatestCloudBackup,
         onDisconnectCloudAccount = viewModel::disconnectCloudAccount,
+        onSelectBackupSchedule = { freq ->
+            viewModel.setBackupSchedule(freq) { applied ->
+                val scheduler = BackupWorkScheduler(context)
+                val hrs = applied.intervalHours
+                if (hrs == null) {
+                    scheduler.cancelPeriodic()
+                } else {
+                    scheduler.schedulePeriodic(BackupScheduleConfig(enabled = true, intervalHours = hrs))
+                }
+            }
+        },
         onCheckForOtaUpdate = viewModel::checkForOtaUpdate,
         onDownloadOtaUpdate = viewModel::downloadOtaUpdate,
         onInstallOtaUpdate = viewModel::installOtaUpdate,
@@ -221,6 +236,7 @@ private fun SettingsContent(
     onToggleDataSource: (SourceType, Boolean) -> Unit,
     onSyncDataSource: (SourceType) -> Unit,
     onClearSyncStatusMessage: () -> Unit,
+    onRunFullScanNow: () -> Unit,
     onSetAiEnabled: (Boolean) -> Unit,
     onSetAiWifiOnly: (Boolean) -> Unit,
     onStartAiModelDownload: (String?) -> Unit,
@@ -231,6 +247,7 @@ private fun SettingsContent(
     onRunCloudBackup: (String) -> Unit,
     onRestoreLatestCloudBackup: (String?) -> Unit,
     onDisconnectCloudAccount: () -> Unit,
+    onSelectBackupSchedule: (BackupScheduleFrequency) -> Unit,
     onCheckForOtaUpdate: () -> Unit,
     onDownloadOtaUpdate: (OtaReleaseManifest) -> Unit,
     onInstallOtaUpdate: (File) -> Unit,
@@ -319,6 +336,7 @@ private fun SettingsContent(
                 onToggleDataSource = onToggleDataSource,
                 onSyncDataSource = onSyncDataSource,
                 onClearSyncStatusMessage = onClearSyncStatusMessage,
+                onRunFullScanNow = onRunFullScanNow,
                 expanded = dataSourcesExpanded,
                 onToggleExpanded = { dataSourcesExpanded = !dataSourcesExpanded },
             )
@@ -345,6 +363,7 @@ private fun SettingsContent(
                 onRunCloudBackup = onRunCloudBackup,
                 onRestoreLatestCloudBackup = onRestoreLatestCloudBackup,
                 onDisconnectCloudAccount = onDisconnectCloudAccount,
+                onSelectBackupSchedule = onSelectBackupSchedule,
                 onCheckForOtaUpdate = onCheckForOtaUpdate,
                 onDownloadOtaUpdate = onDownloadOtaUpdate,
                 onInstallOtaUpdate = onInstallOtaUpdate,
@@ -1155,6 +1174,7 @@ private fun DataSourcesSection(
     onToggleDataSource: (SourceType, Boolean) -> Unit,
     onSyncDataSource: (SourceType) -> Unit,
     onClearSyncStatusMessage: () -> Unit,
+    onRunFullScanNow: () -> Unit,
     expanded: Boolean,
     onToggleExpanded: () -> Unit,
 ) {
@@ -1210,6 +1230,23 @@ private fun DataSourcesSection(
         expanded = expanded,
         onToggleExpanded = onToggleExpanded,
     ) {
+        Button(
+            onClick = onRunFullScanNow,
+            enabled = !uiState.isSyncingSources,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Sync,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = if (uiState.isSyncingSources) "Scanning..." else "Full Scan Now",
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
         sources.forEachIndexed { index, source ->
             if (index > 0) {
                 HorizontalDivider(color = MoneflectThemeTokens.extendedColors.divider)
@@ -1537,12 +1574,14 @@ private fun OnDeviceAiSection(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CloudBackupAndUpdatesSection(
     uiState: SettingsUiState,
     onRunCloudBackup: (String) -> Unit,
     onRestoreLatestCloudBackup: (String?) -> Unit,
     onDisconnectCloudAccount: () -> Unit,
+    onSelectBackupSchedule: (BackupScheduleFrequency) -> Unit,
     onCheckForOtaUpdate: () -> Unit,
     onDownloadOtaUpdate: (OtaReleaseManifest) -> Unit,
     onInstallOtaUpdate: (File) -> Unit,
@@ -1627,6 +1666,40 @@ private fun CloudBackupAndUpdatesSection(
             ) {
                 Text("Disconnect cloud account", style = MaterialTheme.typography.labelMedium)
             }
+        }
+
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = "Automatic Backup",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                BackupScheduleFrequency.entries.forEach { freq ->
+                    FilterChip(
+                        selected = uiState.backupSchedule == freq,
+                        onClick = { onSelectBackupSchedule(freq) },
+                        label = {
+                            Text(
+                                text = freq.label,
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        },
+                    )
+                }
+            }
+            Text(
+                text = "Daily phone scan runs automatically at 12:00 PM.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MoneflectThemeTokens.extendedColors.mutedText,
+            )
         }
 
         HorizontalDivider(color = MoneflectThemeTokens.extendedColors.divider)

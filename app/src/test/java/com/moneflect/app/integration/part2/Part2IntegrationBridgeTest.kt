@@ -49,7 +49,9 @@ import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.nio.file.Files
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.ZoneOffset
+import java.time.ZonedDateTime
 
 class Part2IntegrationBridgeTest {
 
@@ -192,6 +194,19 @@ class Part2IntegrationBridgeTest {
 
         val secondAttempt = harness.coordinator.detectAndImportPersistentModelIfNeeded(listOf(externalDir))
         assertFalse(secondAttempt)
+    }
+
+    @Test
+    fun dailyScanSchedulerComputesInitialDelayToNoonBeforeAndAfterNoon() {
+        val zone = ZoneId.of("Asia/Kolkata")
+        val beforeNoon = ZonedDateTime.of(2026, 7, 1, 9, 30, 0, 0, zone)
+        val afterNoon = ZonedDateTime.of(2026, 7, 1, 14, 15, 0, 0, zone)
+
+        val expectedBeforeNoonMs = (2 * 60 + 30) * 60 * 1000L
+        val expectedAfterNoonMs = (21 * 60 + 45) * 60 * 1000L
+
+        assertEquals(expectedBeforeNoonMs, DailyScanScheduler.computeInitialDelayToNoonMillis(beforeNoon))
+        assertEquals(expectedAfterNoonMs, DailyScanScheduler.computeInitialDelayToNoonMillis(afterNoon))
     }
 
     private fun createHarness(

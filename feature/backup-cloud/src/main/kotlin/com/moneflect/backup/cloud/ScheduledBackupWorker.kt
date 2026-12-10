@@ -102,6 +102,14 @@ class BackupWorkScheduler(
             .build()
     }
 
+    fun schedulePeriodic(config: BackupScheduleConfig) {
+        applySchedule(config.copy(enabled = true))
+    }
+
+    fun cancelPeriodic() {
+        workManagerProvider().cancelUniqueWork(UNIQUE_PERIODIC_WORK_NAME)
+    }
+
     fun applySchedule(config: BackupScheduleConfig) {
         val workManager = workManagerProvider()
         if (!config.enabled) {

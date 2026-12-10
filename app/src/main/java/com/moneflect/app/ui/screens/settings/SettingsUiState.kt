@@ -8,6 +8,23 @@ import com.moneflect.part2.contracts.model.SourceType
 import com.moneflect.part2.contracts.model.SyncStatus
 import com.moneflect.part2.localai.model.ModelDownloadState
 
+enum class BackupScheduleFrequency(
+    val key: String,
+    val label: String,
+    val intervalHours: Long?,
+) {
+    OFF("off", "Off", null),
+    WEEKLY("weekly", "Weekly", 168L),
+    MONTHLY("monthly", "Monthly", 720L);
+
+    companion object {
+        fun fromKey(raw: String?): BackupScheduleFrequency {
+            val normalized = raw?.trim()?.lowercase()
+            return entries.firstOrNull { it.key == normalized } ?: OFF
+        }
+    }
+}
+
 enum class ExportFormat(val label: String, val fileExtension: String) {
     JSON("Backup File", "json"),
     CSV("Spreadsheet (CSV)", "csv"),
@@ -59,6 +76,7 @@ data class SettingsUiState(
     val aiWifiOnly: Boolean = true,
     val aiModelState: ModelDownloadState? = null,
     val cloudBackupStatus: Part3BackupStatus = Part3BackupStatus(),
+    val backupSchedule: BackupScheduleFrequency = BackupScheduleFrequency.OFF,
 ) {
     companion object {
         const val DEFAULT_ICON_KEY: String = "growth"

@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -109,11 +110,16 @@ class SettingsViewModel(
     private val part3Flow: Flow<Part3BackupStatus> =
         part3Coordinator?.status ?: flowOf(Part3BackupStatus())
 
+    private val backupScheduleFlow: Flow<BackupScheduleFrequency> =
+        settingsRepository.observeString("backup_schedule_frequency", "off")
+            .map { BackupScheduleFrequency.fromKey(it) }
+
     val uiState: StateFlow<SettingsUiState> = combine(
         part1Flow,
         part2Flow,
         part3Flow,
-    ) { part1, part2, part3 ->
+        backupScheduleFlow,
+    ) { part1, part2, part3, backupSchedule ->
         SettingsUiState(
             biometricLockEnabled = part1.biometricLockEnabled,
             inactivityTimeoutMs = part1.inactivityTimeoutMs,
@@ -131,6 +137,7 @@ class SettingsViewModel(
             aiWifiOnly = part2.aiWifiOnly,
             aiModelState = part2.aiModelState,
             cloudBackupStatus = part3,
+            backupSchedule = backupSchedule,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -224,6 +231,19 @@ class SettingsViewModel(
             isSyncingSources.value = true
             try {
                 coordinator.syncNow(sourceType)
+            } finally {
+                isSyncingSources.value = false
+            }
+        }
+    }
+
+    fun runFullScanNow() {
+        val coordinator = part2Coordinator ?: return
+        if (isSyncingSources.value) return
+        viewModelScope.launch(ioDispatcher) {
+            isSyncingSources.value = true
+            try {
+                coordinator.runFullScanNow()
             } finally {
                 isSyncingSources.value = false
             }
@@ -370,6 +390,16 @@ class SettingsViewModel(
 
     fun clearCloudMessages() {
         part3Coordinator?.clearMessages()
+    }
+
+    fun setBackupSchedule(
+        frequency: BackupScheduleFrequency,
+        onApplySchedule: (BackupScheduleFrequency) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            settingsRepository.setString("backup_schedule_frequency", frequency.key)
+            onApplySchedule(frequency)
+        }
     }
 
     private fun runExport(

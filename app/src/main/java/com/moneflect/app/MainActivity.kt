@@ -56,6 +56,7 @@ import com.moneflect.app.ui.screens.settings.SettingsViewModel
 import com.moneflect.app.ui.theme.MoneflectTheme
 import com.moneflect.app.ui.theme.MoneflectThemeTokens
 import com.moneflect.app.ui.theme.ThemeMode
+import com.moneflect.part2.contracts.model.SourceType
 import kotlinx.coroutines.launch
 
 class MainActivity : FragmentActivity() {
@@ -90,6 +91,8 @@ class MainActivity : FragmentActivity() {
                 .collectAsStateWithLifecycle(initialValue = true)
             val lockState by lockManager.state.collectAsStateWithLifecycle()
             val scope = rememberCoroutineScope()
+            var isHomeRefreshing by remember { mutableStateOf(false) }
+            val syncScope = rememberCoroutineScope()
 
             LaunchedEffect(lockEnabledSetting) {
                 lockManager.setLockEnabled(lockEnabledSetting)
@@ -186,6 +189,22 @@ class MainActivity : FragmentActivity() {
                                 },
                                 onNavigateToInsights = {
                                     navigateToPrimary(PrimaryDestination.INSIGHTS)
+                                },
+                                isRefreshing = isHomeRefreshing,
+                                onRefresh = {
+                                    if (!isHomeRefreshing) {
+                                        isHomeRefreshing = true
+                                        syncScope.launch {
+                                            try {
+                                                container.part2Coordinator.detectAndImportPersistentModelIfNeeded()
+                                                container.part2Coordinator.syncNow(SourceType.GMAIL)
+                                                container.part2Coordinator.refreshSources()
+                                                container.part3Coordinator.refreshStatus()
+                                            } finally {
+                                                isHomeRefreshing = false
+                                            }
+                                        }
+                                    }
                                 },
                             )
                         },
