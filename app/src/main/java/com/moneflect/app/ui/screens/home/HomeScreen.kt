@@ -1,5 +1,9 @@
 package com.moneflect.app.ui.screens.home
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -151,9 +156,12 @@ fun HomeScreenContent(
 @Composable
 private fun NetWorthCard(netWorth: HomeNetWorthUi) {
     val extended = MoneflectThemeTokens.extendedColors
+    val updatedLabel = remember(netWorth.lastUpdatedAt) {
+        netWorth.lastUpdatedAt?.let { "Updated ${formatShortDate(it)}" } ?: "Assets minus liabilities"
+    }
     SectionCard(
         title = "Net Worth",
-        subtitle = netWorth.lastUpdatedAt?.let { "Updated ${formatShortDate(it)}" } ?: "Assets minus liabilities",
+        subtitle = updatedLabel,
         trailing = { ConfidenceBadge(confidence = netWorth.confidence) },
     ) {
         MoneyText(
@@ -333,7 +341,7 @@ private fun AwaitingReviewCard(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = "Confirm categories or check unverified entries in Activity.",
+                    text = "Confirm categories or check unverified items in Activity.",
                     style = MaterialTheme.typography.bodySmall,
                     color = extended.mutedText,
                 )
@@ -353,7 +361,7 @@ private fun CompactInsightCard(
     val extended = MoneflectThemeTokens.extendedColors
     SectionCard(
         title = "Insight",
-        subtitle = "Computed locally from your ledger",
+        subtitle = "Calculated on your phone",
         trailing = {
             TextButton(onClick = onOpenInsights) {
                 Text(text = "Explore", style = MaterialTheme.typography.labelLarge)
@@ -473,12 +481,13 @@ private fun UpcomingDatesCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        val dueText = remember(item.dueDateMillis) { formatShortDate(item.dueDateMillis) }
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "${item.subtitle} · ${formatShortDate(item.dueDateMillis)}",
+                                text = "${item.subtitle} · $dueText",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = extended.mutedText,
                             )
@@ -630,7 +639,13 @@ private fun AccountsAndCardsSnapshotCard(
                         tone = if (card.outstandingMinor > 0L) MoneyTone.EXPENSE else MoneyTone.NEUTRAL,
                     )
                 }
-                val fraction = (card.utilizationPercent / 100.0).toFloat().coerceIn(0f, 1f)
+                val targetFraction = (card.utilizationPercent / 100.0).toFloat().coerceIn(0f, 1f)
+                val reducedMotion = MoneflectThemeTokens.isReducedMotion
+                val fraction by animateFloatAsState(
+                    targetValue = targetFraction,
+                    animationSpec = if (reducedMotion) tween(0) else tween(300, easing = FastOutSlowInEasing),
+                    label = "card_utilization",
+                )
                 LinearProgressIndicator(
                     progress = { fraction },
                     modifier = Modifier
@@ -654,7 +669,7 @@ private fun RecentTransactionsCard(
     if (transactions.isEmpty()) {
         EmptyStateCard(
             title = "No recent activity",
-            message = "Record your first transaction in Activity to see your cash flow and ledger.",
+            message = "Record your first transaction in Activity to see your cash flow and recent spending.",
             icon = Icons.Outlined.ReceiptLong,
             actionLabel = "Open Activity",
             onAction = onOpenActivity,
@@ -691,12 +706,13 @@ private fun RecentTransactionsCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    val dateText = remember(tx.transactionDate) { formatShortDate(tx.transactionDate) }
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "${tx.accountName} · ${formatShortDate(tx.transactionDate)}",
+                            text = "${tx.accountName} · $dateText",
                             style = MaterialTheme.typography.bodySmall,
                             color = extended.mutedText,
                             maxLines = 1,

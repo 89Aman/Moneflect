@@ -9,8 +9,8 @@ import com.moneflect.part2.contracts.model.SyncStatus
 import com.moneflect.part2.localai.model.ModelDownloadState
 
 enum class ExportFormat(val label: String, val fileExtension: String) {
-    JSON("JSON", "json"),
-    CSV("CSV", "csv"),
+    JSON("Backup File", "json"),
+    CSV("Spreadsheet (CSV)", "csv"),
 }
 
 data class ExportConfirmation(

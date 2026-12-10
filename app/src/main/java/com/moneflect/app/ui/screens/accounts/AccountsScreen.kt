@@ -1,5 +1,14 @@
 package com.moneflect.app.ui.screens.accounts
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -123,12 +132,19 @@ fun AccountsScreen(
         )
 
         val bannerText = uiState.errorMessage ?: uiState.statusMessage
-        if (bannerText != null) {
-            FeedbackBanner(
-                message = bannerText,
-                isError = uiState.errorMessage != null,
-                onDismiss = viewModel::clearMessages,
-            )
+        val reducedMotion = MoneflectThemeTokens.isReducedMotion
+        AnimatedVisibility(
+            visible = bannerText != null,
+            enter = if (reducedMotion) fadeIn(tween(0)) else fadeIn(tween(180)) + expandVertically(tween(180)),
+            exit = if (reducedMotion) fadeOut(tween(0)) else fadeOut(tween(150)) + shrinkVertically(tween(150)),
+        ) {
+            if (bannerText != null) {
+                FeedbackBanner(
+                    message = bannerText,
+                    isError = uiState.errorMessage != null,
+                    onDismiss = viewModel::clearMessages,
+                )
+            }
         }
 
         when (uiState.selectedSection) {
@@ -441,7 +457,7 @@ private fun BankCashAccountsSection(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item {
+        item(key = "bank_summary") {
             SummaryHeaderCard(
                 title = "Bank & Cash Balance",
                 amountText = formatMinorCurrency(totalAssetMinor),
@@ -452,10 +468,10 @@ private fun BankCashAccountsSection(
         }
 
         if (accounts.isEmpty()) {
-            item {
+            item(key = "bank_empty") {
                 EmptyModuleCard(
                     title = "No accounts added yet",
-                    description = "Add your bank accounts, wallets, or tracked cash to build an accurate net worth baseline.",
+                    description = "Add your bank accounts, wallets, or cash to track your total balance.",
                     actionLabel = "Add First Account",
                     onAction = onAddAccount,
                 )
@@ -488,13 +504,16 @@ private fun AccountCard(
     onDelete: () -> Unit,
 ) {
     val extended = MoneflectThemeTokens.extendedColors
+    val reducedMotion = MoneflectThemeTokens.isReducedMotion
     val effectiveMinor = account.confirmedBalanceMinor ?: account.calculatedBalanceMinor
 
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, extended.divider),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (reducedMotion) Modifier else Modifier.animateContentSize(tween(220, easing = FastOutSlowInEasing))),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -556,7 +575,7 @@ private fun AccountCard(
                     modifier = Modifier.weight(1f),
                 )
                 MetricMiniColumn(
-                    label = "Calculated",
+                    label = "Tracked",
                     value = formatMinorCurrency(account.calculatedBalanceMinor, account.currency),
                     modifier = Modifier.weight(1f),
                 )
@@ -617,24 +636,30 @@ private fun AccountCard(
                 }
             }
 
-            if (isExpanded) {
-                HorizontalDivider(color = extended.divider)
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = "Account Transactions (${transactions.size})",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                if (transactions.isEmpty()) {
+            AnimatedVisibility(
+                visible = isExpanded,
+                enter = if (reducedMotion) fadeIn(tween(0)) else fadeIn(tween(180)) + expandVertically(tween(200)),
+                exit = if (reducedMotion) fadeOut(tween(0)) else fadeOut(tween(140)) + shrinkVertically(tween(160)),
+            ) {
+                Column {
+                    HorizontalDivider(color = extended.divider)
+                    Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "No transactions recorded for this account yet.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = extended.mutedText,
+                        text = "Recent Activity (${transactions.size})",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
-                } else {
-                    transactions.take(15).forEach { tx ->
-                        AccountTransactionRow(tx = tx)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    if (transactions.isEmpty()) {
+                        Text(
+                            text = "No transactions recorded for this account yet.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = extended.mutedText,
+                        )
+                    } else {
+                        transactions.take(15).forEach { tx ->
+                            AccountTransactionRow(tx = tx)
+                        }
                     }
                 }
             }
@@ -664,7 +689,7 @@ private fun AccountTransactionRow(tx: TransactionEntity) {
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = "${formatEpochDate(tx.transactionDate)} · ${tx.transactionType.replace('_', ' ')}",
+                text = "${formatEpochDate(tx.transactionDate)} · ${formatTransactionTypeLabel(tx.transactionType)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = extended.mutedText,
             )
@@ -706,7 +731,7 @@ private fun CreditCardsSection(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item {
+        item(key = "cards_summary") {
             SummaryHeaderCard(
                 title = "Total Card Outstanding",
                 amountText = formatMinorCurrency(totalOutstandingMinor),
@@ -717,7 +742,7 @@ private fun CreditCardsSection(
         }
 
         if (cards.isEmpty()) {
-            item {
+            item(key = "cards_empty") {
                 EmptyModuleCard(
                     title = "No credit cards tracked",
                     description = "Track limits, utilization, billing statements, and partial or full repayments without double-counting expenses.",
@@ -756,7 +781,13 @@ private fun CreditCardItemCard(
 ) {
     val card = cardUi.entity
     val extended = MoneflectThemeTokens.extendedColors
-    val utilFraction = (cardUi.utilizationPercent / 100.0).toFloat().coerceIn(0f, 1f)
+    val reducedMotion = MoneflectThemeTokens.isReducedMotion
+    val targetFraction = (cardUi.utilizationPercent / 100.0).toFloat().coerceIn(0f, 1f)
+    val utilFraction by animateFloatAsState(
+        targetValue = targetFraction,
+        animationSpec = if (reducedMotion) tween(0) else tween(320, easing = FastOutSlowInEasing),
+        label = "cardUtilization",
+    )
     val utilColor = when {
         cardUi.utilizationPercent >= 70.0 -> extended.expense
         cardUi.utilizationPercent >= 30.0 -> extended.warning
@@ -767,7 +798,9 @@ private fun CreditCardItemCard(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, extended.divider),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (reducedMotion) Modifier else Modifier.animateContentSize(tween(220, easing = FastOutSlowInEasing))),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -895,58 +928,64 @@ private fun CreditCardItemCard(
                 }
             }
 
-            if (isExpanded) {
-                HorizontalDivider(color = extended.divider)
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = "Statements (${statements.size})",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                if (statements.isEmpty()) {
-                    Text(
-                        text = "No statements added yet.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = extended.mutedText,
-                    )
-                } else {
-                    statements.forEach { stmt ->
-                        StatementRow(
-                            statement = stmt,
-                            currency = card.currency,
-                            onPayStatement = { onRecordRepayment(stmt) },
-                        )
-                    }
-                }
-
-                if (payments.isNotEmpty()) {
+            AnimatedVisibility(
+                visible = isExpanded,
+                enter = if (reducedMotion) fadeIn(tween(0)) else fadeIn(tween(180)) + expandVertically(tween(200)),
+                exit = if (reducedMotion) fadeOut(tween(0)) else fadeOut(tween(140)) + shrinkVertically(tween(160)),
+            ) {
+                Column {
+                    HorizontalDivider(color = extended.divider)
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "Recent Repayments (${payments.size})",
+                        text = "Statements (${statements.size})",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    payments.take(10).forEach { payment ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = formatEpochDate(payment.paymentDate) +
-                                    (payment.confirmationReference?.let { " · Ref $it" } ?: ""),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = extended.mutedText,
+                    Spacer(modifier = Modifier.height(6.dp))
+                    if (statements.isEmpty()) {
+                        Text(
+                            text = "No statements added yet.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = extended.mutedText,
+                        )
+                    } else {
+                        statements.forEach { stmt ->
+                            StatementRow(
+                                statement = stmt,
+                                currency = card.currency,
+                                onPayStatement = { onRecordRepayment(stmt) },
                             )
-                            Text(
-                                text = formatMinorCurrency(payment.amountMinor, card.currency),
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Medium,
-                                color = extended.income,
-                            )
+                        }
+                    }
+
+                    if (payments.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "Recent Payments (${payments.size})",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        payments.take(10).forEach { payment ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = formatEpochDate(payment.paymentDate) +
+                                        (payment.confirmationReference?.let { " · Ref $it" } ?: ""),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = extended.mutedText,
+                                )
+                                Text(
+                                    text = formatMinorCurrency(payment.amountMinor, card.currency),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = extended.income,
+                                )
+                            }
                         }
                     }
                 }
@@ -972,7 +1011,7 @@ private fun StatementRow(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "Due ${formatEpochDate(statement.dueDate)} · ${statement.status.replace('_', ' ')}",
+                text = "Due ${formatEpochDate(statement.dueDate)} · ${formatStatementStatusLabel(statement.status)}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
@@ -1009,7 +1048,7 @@ private fun FixedDepositsSection(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item {
+        item(key = "fd_summary") {
             SummaryHeaderCard(
                 title = "Active FD Principal",
                 amountText = formatMinorCurrency(totalActivePrincipalMinor),
@@ -1020,7 +1059,7 @@ private fun FixedDepositsSection(
         }
 
         if (deposits.isEmpty()) {
-            item {
+            item(key = "fd_empty") {
                 EmptyModuleCard(
                     title = "No fixed deposits yet",
                     description = "Track principal, interest rates, compounding, maturity dates, and separate principal return from interest income at maturity.",
@@ -1097,7 +1136,7 @@ private fun FixedDepositCard(
                     shape = RoundedCornerShape(8.dp),
                 ) {
                     Text(
-                        text = fd.renewalStatus.replace('_', ' '),
+                        text = formatFdStatusLabel(fd.renewalStatus),
                         style = MaterialTheme.typography.labelSmall,
                         color = if (isMatured) {
                             MaterialTheme.colorScheme.onSecondaryContainer
@@ -1195,7 +1234,7 @@ private fun CibilTrackingSection(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item {
+        item(key = "cibil_info") {
             Surface(
                 color = MaterialTheme.colorScheme.secondaryContainer,
                 shape = RoundedCornerShape(12.dp),
@@ -1213,7 +1252,7 @@ private fun CibilTrackingSection(
                         modifier = Modifier.size(18.dp),
                     )
                     Text(
-                        text = "Manual & user-imported scores only. Moneflect never fabricates or estimates CIBIL scores from your spending data.",
+                        text = "Only scores you enter or import are shown. Moneflect never guesses your credit score from your spending.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                     )
@@ -1221,41 +1260,41 @@ private fun CibilTrackingSection(
             }
         }
 
-        item {
+        item(key = "cibil_summary") {
             SummaryHeaderCard(
-                title = "Latest CIBIL Score",
+                title = "Latest Credit Score",
                 amountText = latest?.let { "${it.score} / 900" } ?: "—",
                 subtitle = latest?.let {
                     "${cibilBandLabel(it.score)} · ${formatEpochDate(it.retrievedAt)} · ${it.source}"
-                } ?: "Log your official credit bureau score (300–900)",
-                actionLabel = "Log Score",
+                } ?: "Add your official credit score (300–900)",
+                actionLabel = "Add Score",
                 onAction = onLogScore,
             )
         }
 
         if (snapshots.isNotEmpty()) {
-            item {
+            item(key = "cibil_chart") {
                 CibilTrendChartCard(snapshots = snapshots)
             }
         }
 
         if (latest != null) {
-            item {
+            item(key = "cibil_factors") {
                 CibilFactorsCard(snapshot = latest)
             }
         }
 
         if (snapshots.isEmpty()) {
-            item {
+            item(key = "cibil_empty") {
                 EmptyModuleCard(
-                    title = "No CIBIL snapshots recorded",
-                    description = "Enter your score from an official credit report to track long-term score trends and report factors.",
-                    actionLabel = "Add CIBIL Score",
+                    title = "No credit scores added yet",
+                    description = "Enter your score from an official credit report to track your score trend and key factors.",
+                    actionLabel = "Add Credit Score",
                     onAction = onLogScore,
                 )
             }
         } else {
-            item {
+            item(key = "cibil_history_header") {
                 Text(
                     text = "History (${snapshots.size})",
                     style = MaterialTheme.typography.titleSmall,
@@ -1309,7 +1348,7 @@ private fun CibilTrackingSection(
                         IconButton(onClick = { onDeleteSnapshot(snapshot.id) }) {
                             Icon(
                                 imageVector = Icons.Outlined.Delete,
-                                contentDescription = "Delete CIBIL snapshot",
+                                contentDescription = "Delete credit score",
                                 tint = extended.mutedText,
                                 modifier = Modifier.size(18.dp),
                             )
@@ -1324,12 +1363,16 @@ private fun CibilTrackingSection(
 @Composable
 private fun CibilTrendChartCard(snapshots: List<CibilSnapshotEntity>) {
     val chronological = remember(snapshots) { snapshots.sortedBy { it.retrievedAt } }
+    val minScore = remember(chronological) { chronological.minOf { it.score } }
+    val maxScore = remember(chronological) { chronological.maxOf { it.score } }
     val extended = MoneflectThemeTokens.extendedColors
     val lineColor = MaterialTheme.colorScheme.primary
     val fillTop = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
     val fillBottom = Color.Transparent
     val gridColor = extended.divider
     val pointSurface = MaterialTheme.colorScheme.surface
+    val areaPath = remember { Path() }
+    val strokePath = remember { Path() }
 
     Card(
         shape = RoundedCornerShape(16.dp),
@@ -1348,8 +1391,6 @@ private fun CibilTrendChartCard(snapshots: List<CibilSnapshotEntity>) {
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                val minScore = chronological.minOf { it.score }
-                val maxScore = chronological.maxOf { it.score }
                 Text(
                     text = "Range $minScore–$maxScore",
                     style = MaterialTheme.typography.labelSmall,
@@ -1397,12 +1438,11 @@ private fun CibilTrendChartCard(snapshots: List<CibilSnapshotEntity>) {
                 }
 
                 if (points.size >= 2) {
-                    val areaPath = Path().apply {
-                        moveTo(points.first().x, padV + chartH)
-                        points.forEach { pt -> lineTo(pt.x, pt.y) }
-                        lineTo(points.last().x, padV + chartH)
-                        close()
-                    }
+                    areaPath.reset()
+                    areaPath.moveTo(points.first().x, padV + chartH)
+                    points.forEach { pt -> areaPath.lineTo(pt.x, pt.y) }
+                    areaPath.lineTo(points.last().x, padV + chartH)
+                    areaPath.close()
                     drawPath(
                         path = areaPath,
                         brush = Brush.verticalGradient(
@@ -1412,10 +1452,9 @@ private fun CibilTrendChartCard(snapshots: List<CibilSnapshotEntity>) {
                         ),
                     )
 
-                    val strokePath = Path().apply {
-                        moveTo(points.first().x, points.first().y)
-                        points.drop(1).forEach { pt -> lineTo(pt.x, pt.y) }
-                    }
+                    strokePath.reset()
+                    strokePath.moveTo(points.first().x, points.first().y)
+                    points.drop(1).forEach { pt -> strokePath.lineTo(pt.x, pt.y) }
                     drawPath(
                         path = strokePath,
                         color = lineColor,
@@ -1683,6 +1722,37 @@ private fun formatAccountTypeLabel(type: String): String = when (type) {
     AccountTypes.OTHER_ASSET -> "Asset"
     AccountTypes.MANUAL_DEBT -> "Debt"
     else -> type.replace('_', ' ')
+}
+
+private fun formatTransactionTypeLabel(type: String): String = when (type) {
+    "EXPENSE" -> "Expense"
+    "INCOME" -> "Income"
+    "INTERNAL_TRANSFER" -> "Transfer"
+    "CREDIT_CARD_PURCHASE" -> "Card spend"
+    "CREDIT_CARD_PAYMENT" -> "Card payment"
+    "REFUND" -> "Refund"
+    "FD_DEPOSIT" -> "FD deposit"
+    "FD_MATURITY_PRINCIPAL" -> "FD principal"
+    "FD_INTEREST" -> "FD interest"
+    "CASH_WITHDRAWAL" -> "Cash withdrawal"
+    "BANK_FEE" -> "Bank fee"
+    else -> type.lowercase(Locale.US).replace('_', ' ').replaceFirstChar { it.uppercase() }
+}
+
+private fun formatStatementStatusLabel(status: String): String = when (status) {
+    CardStatementStatuses.UNPAID -> "Unpaid"
+    CardStatementStatuses.PARTIALLY_PAID -> "Partially paid"
+    CardStatementStatuses.PAID -> "Paid"
+    CardStatementStatuses.OVERDUE -> "Overdue"
+    else -> status.lowercase(Locale.US).replace('_', ' ').replaceFirstChar { it.uppercase() }
+}
+
+private fun formatFdStatusLabel(status: String): String = when (status) {
+    FixedDepositStatuses.ACTIVE -> "Active"
+    FixedDepositStatuses.AUTO_RENEW -> "Auto-renew"
+    FixedDepositStatuses.MATURED -> "Matured"
+    FixedDepositStatuses.CLOSED_PREMATURE -> "Closed early"
+    else -> status.lowercase(Locale.US).replace('_', ' ').replaceFirstChar { it.uppercase() }
 }
 
 private fun cibilBandLabel(score: Int): String = when {
@@ -2012,7 +2082,7 @@ private fun RecordRepaymentDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    text = "Repayments settle card liability without counting as a second expense. Partial payments keep the statement partially paid.",
+                    text = "Card payments pay down your bill without double-counting as new spending. Partial payments keep the bill open until paid in full.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MoneflectThemeTokens.extendedColors.mutedText,
                 )
@@ -2311,7 +2381,7 @@ private fun CibilEntryDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Log CIBIL Score") },
+        title = { Text("Add Credit Score") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),

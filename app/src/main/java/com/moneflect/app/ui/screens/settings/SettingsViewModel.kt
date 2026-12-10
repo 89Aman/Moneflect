@@ -180,7 +180,7 @@ class SettingsViewModel(
                 format = ExportFormat.JSON,
                 content = payload,
                 byteCount = payload.toByteArray(Charsets.UTF_8).size,
-                recordHint = "Full local ledger snapshot (schema v${MoneflectDatabase.SCHEMA_VERSION})",
+                recordHint = "Complete backup of your financial records",
                 exportedAtMs = clockMs(),
             )
         }
@@ -195,7 +195,7 @@ class SettingsViewModel(
                 format = ExportFormat.CSV,
                 content = payload,
                 byteCount = payload.toByteArray(Charsets.UTF_8).size,
-                recordHint = "$rowLabel exported in RFC-4180 CSV",
+                recordHint = "$rowLabel saved for spreadsheet",
                 exportedAtMs = clockMs(),
             )
         }
@@ -428,9 +428,9 @@ private fun SourceSettingsSnapshot.toSummary(): DataSourceSummary = DataSourceSu
     label = when (sourceType) {
         SourceType.GMAIL -> "Gmail Alerts"
         SourceType.NOTIFICATION -> "Notification Access"
-        SourceType.STATEMENT_CSV -> "Statement Import (CSV)"
-        SourceType.STATEMENT_PDF -> "Statement Import (PDF)"
-        SourceType.CIBIL_PDF -> "CIBIL Report (PDF)"
+        SourceType.STATEMENT_CSV -> "Bank Statement (CSV)"
+        SourceType.STATEMENT_PDF -> "Bank Statement (PDF)"
+        SourceType.CIBIL_PDF -> "Credit Report (PDF)"
         SourceType.MANUAL -> "Manual Entry"
     },
     isEnabled = isEnabled,

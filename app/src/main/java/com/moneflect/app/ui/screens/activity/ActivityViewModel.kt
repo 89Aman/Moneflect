@@ -316,7 +316,7 @@ class ActivityViewModel(
                 transactionId = transactionId,
                 newCategoryId = categoryId,
                 rememberMerchantRule = rememberMerchantRule,
-                reason = "Confirmed in Activity ledger",
+                reason = "Confirmed in Activity",
             )
             feedbackFlow.value = "Category confirmed"
         }
@@ -400,30 +400,30 @@ class ActivityViewModel(
         TransactionTypes.EXPENSE -> "Expense"
         TransactionTypes.INCOME -> "Income"
         TransactionTypes.INTERNAL_TRANSFER -> "Transfer"
-        TransactionTypes.CREDIT_CARD_PURCHASE -> "CC Purchase"
-        TransactionTypes.CREDIT_CARD_PAYMENT -> "CC Payment"
+        TransactionTypes.CREDIT_CARD_PURCHASE -> "Card purchase"
+        TransactionTypes.CREDIT_CARD_PAYMENT -> "Card payment"
         TransactionTypes.REFUND -> "Refund"
-        TransactionTypes.FD_DEPOSIT -> "FD Deposit"
-        TransactionTypes.FD_MATURITY_PRINCIPAL -> "FD Principal"
-        TransactionTypes.FD_INTEREST -> "FD Interest"
-        TransactionTypes.CASH_WITHDRAWAL -> "Cash Withdrawal"
-        TransactionTypes.BANK_FEE -> "Bank Fee"
-        else -> type
+        TransactionTypes.FD_DEPOSIT -> "FD deposit"
+        TransactionTypes.FD_MATURITY_PRINCIPAL -> "FD maturity"
+        TransactionTypes.FD_INTEREST -> "FD interest"
+        TransactionTypes.CASH_WITHDRAWAL -> "Cash withdrawal"
+        TransactionTypes.BANK_FEE -> "Bank fee"
+        else -> "Other"
     }
 
     private fun formatProvenanceLabel(sourceType: String): String = when (sourceType) {
         TransactionSourceTypes.MANUAL -> "Manual"
         TransactionSourceTypes.GMAIL -> "Gmail"
-        TransactionSourceTypes.NOTIFICATION -> "Alert"
+        TransactionSourceTypes.NOTIFICATION -> "Notification"
         TransactionSourceTypes.IMPORTED_FILE -> "Imported"
-        else -> sourceType
+        else -> "Manual"
     }
 
     private fun formatReconciliationLabel(state: String): String = when (state) {
-        ReconciliationStates.RECONCILED -> "Reconciled"
-        ReconciliationStates.UNRECONCILED -> "Unreconciled"
-        ReconciliationStates.DUPLICATE_SUSPECTED -> "Duplicate?"
-        ReconciliationStates.MISMATCH -> "Mismatch"
-        else -> state
+        ReconciliationStates.RECONCILED -> "Matched"
+        ReconciliationStates.UNRECONCILED -> "Unmatched"
+        ReconciliationStates.DUPLICATE_SUSPECTED -> "Possible duplicate"
+        ReconciliationStates.MISMATCH -> "Needs check"
+        else -> "Unmatched"
     }
 }

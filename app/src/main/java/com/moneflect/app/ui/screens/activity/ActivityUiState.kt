@@ -45,14 +45,14 @@ enum class ManualTransactionTypeOption(
     ),
     CREDIT_CARD_PURCHASE(
         code = TransactionTypes.CREDIT_CARD_PURCHASE,
-        label = "CC Purchase",
+        label = "Card purchase",
         defaultDirection = TransactionDirections.DEBIT,
         defaultCategoryId = DefaultCategories.SHOPPING,
         usesCreditCard = true,
     ),
     CREDIT_CARD_PAYMENT(
         code = TransactionTypes.CREDIT_CARD_PAYMENT,
-        label = "CC Payment",
+        label = "Card payment",
         defaultDirection = TransactionDirections.DEBIT,
         defaultCategoryId = DefaultCategories.TRANSFERS,
         usesCreditCard = true,

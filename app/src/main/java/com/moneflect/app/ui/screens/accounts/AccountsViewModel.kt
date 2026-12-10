@@ -454,7 +454,7 @@ class AccountsViewModel(
                         createdAt = now,
                     )
                 )
-                statusMessage.value = "Repayment recorded (liability settlement, not counted as expense)."
+                statusMessage.value = "Card payment recorded."
                 errorMessage.value = null
             }.onFailure { err ->
                 errorMessage.value = err.message ?: "Could not record repayment."
@@ -611,9 +611,9 @@ class AccountsViewModel(
                             )
                         )
                     }
-                    statusMessage.value = "FD matured: principal return and interest income recorded."
+                    statusMessage.value = "FD marked matured and added to your account."
                 } else {
-                    statusMessage.value = "FD marked matured (no receiving bank account linked for ledger entries)."
+                    statusMessage.value = "FD marked matured."
                 }
                 errorMessage.value = null
             }.onFailure { err ->
@@ -640,7 +640,7 @@ class AccountsViewModel(
     ) {
         if (score !in CibilRepository.MIN_CIBIL_SCORE..CibilRepository.MAX_CIBIL_SCORE) {
             errorMessage.value =
-                "CIBIL score must be between ${CibilRepository.MIN_CIBIL_SCORE} and ${CibilRepository.MAX_CIBIL_SCORE}."
+                "Credit score must be between ${CibilRepository.MIN_CIBIL_SCORE} and ${CibilRepository.MAX_CIBIL_SCORE}."
             return
         }
         viewModelScope.launch {
@@ -662,10 +662,10 @@ class AccountsViewModel(
                         createdAt = now,
                     )
                 )
-                statusMessage.value = "CIBIL snapshot ($score) saved."
+                statusMessage.value = "Credit score ($score) saved."
                 errorMessage.value = null
             }.onFailure { err ->
-                errorMessage.value = err.message ?: "Could not save CIBIL snapshot."
+                errorMessage.value = err.message ?: "Could not save credit score."
             }
         }
     }
@@ -674,10 +674,10 @@ class AccountsViewModel(
         viewModelScope.launch {
             runCatching {
                 cibilRepository.deleteSnapshot(id)
-                statusMessage.value = "CIBIL snapshot removed."
+                statusMessage.value = "Credit score removed."
                 errorMessage.value = null
             }.onFailure { err ->
-                errorMessage.value = err.message ?: "Could not delete CIBIL snapshot."
+                errorMessage.value = err.message ?: "Could not remove credit score."
             }
         }
     }

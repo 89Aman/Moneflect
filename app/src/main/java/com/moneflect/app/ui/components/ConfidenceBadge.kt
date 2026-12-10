@@ -36,7 +36,7 @@ fun ConfidenceBadge(
 ) {
     val (label, tone) = when (confidence) {
         BalanceConfidence.CONFIRMED -> "Confirmed" to BadgeTone.POSITIVE
-        BalanceConfidence.STATEMENT_BASED -> "Statement" to BadgeTone.INFO
+        BalanceConfidence.STATEMENT_BASED -> "From statement" to BadgeTone.INFO
         BalanceConfidence.ESTIMATED -> "Estimated" to BadgeTone.WARNING
     }
     StatusBadge(

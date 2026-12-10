@@ -97,11 +97,11 @@ class MainActivity : FragmentActivity() {
             LaunchedEffect(inactivityTimeoutMs) {
                 lockManager.setInactivityTimeoutMs(inactivityTimeoutMs)
             }
-            LaunchedEffect(privacyScreenEnabled, lockEnabledSetting) {
+            LaunchedEffect(privacyScreenEnabled) {
                 lockManager.setPrivacyScreenEnabled(privacyScreenEnabled)
                 BiometricLockManager.applyPrivacyFlagSecure(
                     window = window,
-                    enabled = privacyScreenEnabled || lockEnabledSetting,
+                    enabled = privacyScreenEnabled,
                 )
             }
 
@@ -237,7 +237,7 @@ class MainActivity : FragmentActivity() {
                                         },
                                     )
                                 } else {
-                                    authError = "No biometric or device screen lock is configured."
+                                    authError = "No fingerprint, face unlock, or screen lock is set up on this device."
                                 }
                             },
                         )
@@ -295,7 +295,7 @@ private fun AppLockOverlay(
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = "Verify your identity to view your encrypted local ledger.",
+            text = "Verify your identity to view your accounts and transactions.",
             style = MaterialTheme.typography.bodyMedium,
             color = MoneflectThemeTokens.extendedColors.mutedText,
             textAlign = TextAlign.Center,
