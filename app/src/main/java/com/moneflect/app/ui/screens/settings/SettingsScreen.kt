@@ -1,5 +1,8 @@
 package com.moneflect.app.ui.screens.settings
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,8 +28,12 @@ import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.AllInclusive
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
@@ -35,36 +42,46 @@ import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SettingsBrightness
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.StackedBarChart
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -75,6 +92,13 @@ import com.moneflect.app.ui.theme.LightPrimary
 import com.moneflect.app.ui.theme.LightSecondary
 import com.moneflect.app.ui.theme.MoneflectThemeTokens
 import com.moneflect.app.ui.theme.ThemeMode
+import com.moneflect.ota.OtaReleaseManifest
+import com.moneflect.ota.OtaUpgradeState
+import com.moneflect.part2.contracts.model.PermissionStatus
+import com.moneflect.part2.contracts.model.SourceType
+import com.moneflect.part2.contracts.model.SyncStatus
+import com.moneflect.part2.localai.model.ModelDownloadState
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -91,8 +115,25 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val normalizedIconKey = remember(selectedIconKey) {
         SettingsUiState.normalizeIconKey(selectedIconKey)
+    }
+    var pendingSafSourceType by remember { mutableStateOf(SourceType.STATEMENT_CSV) }
+
+    val safDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val fileName = uri.lastPathSegment?.substringAfterLast('/') ?: "statement.csv"
+            val mimeType = context.contentResolver.getType(uri)
+            viewModel.importSafStatement(
+                uri = uri.toString(),
+                displayName = fileName,
+                mimeType = mimeType,
+                sourceType = pendingSafSourceType,
+            )
+        }
     }
 
     SettingsContent(
@@ -108,6 +149,33 @@ fun SettingsScreen(
         onExportJson = viewModel::exportJson,
         onExportCsv = viewModel::exportTransactionsCsv,
         onClearExportStatus = viewModel::clearExportStatus,
+        onToggleDataSource = viewModel::toggleDataSource,
+        onSyncDataSource = { sourceType ->
+            when (sourceType) {
+                SourceType.STATEMENT_CSV -> {
+                    pendingSafSourceType = SourceType.STATEMENT_CSV
+                    safDocumentLauncher.launch(arrayOf("text/csv", "text/comma-separated-values"))
+                }
+                SourceType.STATEMENT_PDF, SourceType.CIBIL_PDF -> {
+                    pendingSafSourceType = sourceType
+                    safDocumentLauncher.launch(arrayOf("application/pdf"))
+                }
+                else -> viewModel.syncDataSource(sourceType)
+            }
+        },
+        onClearSyncStatusMessage = viewModel::clearSyncStatusMessage,
+        onSetAiEnabled = viewModel::setAiEnabled,
+        onSetAiWifiOnly = viewModel::setAiWifiOnly,
+        onStartAiModelDownload = viewModel::startAiModelDownload,
+        onCancelAiModelDownload = viewModel::cancelAiModelDownload,
+        onDeleteAiModel = viewModel::deleteAiModel,
+        onRunCloudBackup = viewModel::runCloudBackup,
+        onRestoreLatestCloudBackup = viewModel::restoreLatestCloudBackup,
+        onDisconnectCloudAccount = viewModel::disconnectCloudAccount,
+        onCheckForOtaUpdate = viewModel::checkForOtaUpdate,
+        onDownloadOtaUpdate = viewModel::downloadOtaUpdate,
+        onInstallOtaUpdate = viewModel::installOtaUpdate,
+        onClearCloudMessages = viewModel::clearCloudMessages,
         onBack = onBack,
         modifier = modifier,
     )
@@ -127,6 +195,21 @@ private fun SettingsContent(
     onExportJson: () -> Unit,
     onExportCsv: () -> Unit,
     onClearExportStatus: () -> Unit,
+    onToggleDataSource: (SourceType, Boolean) -> Unit,
+    onSyncDataSource: (SourceType) -> Unit,
+    onClearSyncStatusMessage: () -> Unit,
+    onSetAiEnabled: (Boolean) -> Unit,
+    onSetAiWifiOnly: (Boolean) -> Unit,
+    onStartAiModelDownload: () -> Unit,
+    onCancelAiModelDownload: () -> Unit,
+    onDeleteAiModel: () -> Unit,
+    onRunCloudBackup: (String) -> Unit,
+    onRestoreLatestCloudBackup: (String?) -> Unit,
+    onDisconnectCloudAccount: () -> Unit,
+    onCheckForOtaUpdate: () -> Unit,
+    onDownloadOtaUpdate: (OtaReleaseManifest) -> Unit,
+    onInstallOtaUpdate: (File) -> Unit,
+    onClearCloudMessages: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -142,6 +225,39 @@ private fun SettingsContent(
                 selectedIconKey = selectedIconKey,
                 onSelectIcon = onSelectIcon,
                 onRestoreDefaultIcon = onRestoreDefaultIcon,
+            )
+        }
+
+        item(key = "data_sources") {
+            DataSourcesSection(
+                uiState = uiState,
+                onToggleDataSource = onToggleDataSource,
+                onSyncDataSource = onSyncDataSource,
+                onClearSyncStatusMessage = onClearSyncStatusMessage,
+            )
+        }
+
+        item(key = "on_device_ai") {
+            OnDeviceAiSection(
+                uiState = uiState,
+                onSetAiEnabled = onSetAiEnabled,
+                onSetAiWifiOnly = onSetAiWifiOnly,
+                onStartAiModelDownload = onStartAiModelDownload,
+                onCancelAiModelDownload = onCancelAiModelDownload,
+                onDeleteAiModel = onDeleteAiModel,
+            )
+        }
+
+        item(key = "cloud_backup_updates") {
+            CloudBackupAndUpdatesSection(
+                uiState = uiState,
+                onRunCloudBackup = onRunCloudBackup,
+                onRestoreLatestCloudBackup = onRestoreLatestCloudBackup,
+                onDisconnectCloudAccount = onDisconnectCloudAccount,
+                onCheckForOtaUpdate = onCheckForOtaUpdate,
+                onDownloadOtaUpdate = onDownloadOtaUpdate,
+                onInstallOtaUpdate = onInstallOtaUpdate,
+                onClearCloudMessages = onClearCloudMessages,
             )
         }
 
@@ -920,4 +1036,634 @@ private fun formatByteSize(bytes: Int): String = when {
     bytes < 1024 -> "$bytes B"
     bytes < 1024 * 1024 -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
     else -> String.format(Locale.US, "%.2f MB", bytes / (1024.0 * 1024.0))
+}
+
+@Composable
+private fun DataSourcesSection(
+    uiState: SettingsUiState,
+    onToggleDataSource: (SourceType, Boolean) -> Unit,
+    onSyncDataSource: (SourceType) -> Unit,
+    onClearSyncStatusMessage: () -> Unit,
+) {
+    val sources = remember(uiState.dataSources) {
+        if (uiState.dataSources.isNotEmpty()) {
+            uiState.dataSources.filter { it.sourceType != SourceType.MANUAL }
+        } else {
+            listOf(
+                DataSourceSummary(
+                    sourceType = SourceType.GMAIL,
+                    label = "Gmail Alerts",
+                    isEnabled = false,
+                    permissionStatus = PermissionStatus.NOT_REQUESTED,
+                    syncStatus = SyncStatus.DISABLED,
+                ),
+                DataSourceSummary(
+                    sourceType = SourceType.NOTIFICATION,
+                    label = "Notification Access",
+                    isEnabled = false,
+                    permissionStatus = PermissionStatus.NOT_REQUESTED,
+                    syncStatus = SyncStatus.DISABLED,
+                ),
+                DataSourceSummary(
+                    sourceType = SourceType.STATEMENT_CSV,
+                    label = "Statement Import (CSV)",
+                    isEnabled = true,
+                    permissionStatus = PermissionStatus.GRANTED,
+                    syncStatus = SyncStatus.IDLE,
+                ),
+                DataSourceSummary(
+                    sourceType = SourceType.STATEMENT_PDF,
+                    label = "Statement Import (PDF)",
+                    isEnabled = true,
+                    permissionStatus = PermissionStatus.GRANTED,
+                    syncStatus = SyncStatus.IDLE,
+                ),
+                DataSourceSummary(
+                    sourceType = SourceType.CIBIL_PDF,
+                    label = "CIBIL Report (PDF)",
+                    isEnabled = true,
+                    permissionStatus = PermissionStatus.GRANTED,
+                    syncStatus = SyncStatus.IDLE,
+                ),
+            )
+        }
+    }
+
+    SectionCard(
+        title = "Data Sources & Sync",
+        subtitle = "Gmail alerts, banking notifications, and SAF statement import",
+    ) {
+        sources.forEachIndexed { index, source ->
+            if (index > 0) {
+                HorizontalDivider(color = MoneflectThemeTokens.extendedColors.divider)
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = source.label,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    val lastSyncLabel = source.lastSyncAtEpochMillis?.let { ts ->
+                        SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date(ts))
+                    } ?: "Never synced"
+                    Text(
+                        text = "${source.permissionStatus.name} · ${source.syncStatus.name} · $lastSyncLabel",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MoneflectThemeTokens.extendedColors.mutedText,
+                    )
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val isSafSource = source.sourceType == SourceType.STATEMENT_CSV ||
+                        source.sourceType == SourceType.STATEMENT_PDF ||
+                        source.sourceType == SourceType.CIBIL_PDF
+                    if (source.sourceType == SourceType.GMAIL || isSafSource) {
+                        OutlinedButton(
+                            onClick = { onSyncDataSource(source.sourceType) },
+                            enabled = !uiState.isSyncingSources && (isSafSource || source.isEnabled),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Sync,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (isSafSource) "Import" else "Sync Now",
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                    }
+
+                    if (!isSafSource) {
+                        Switch(
+                            checked = source.isEnabled,
+                            onCheckedChange = { enabled -> onToggleDataSource(source.sourceType, enabled) },
+                        )
+                    }
+                }
+            }
+        }
+
+        uiState.syncStatusMessage?.let { message ->
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        onClick = onClearSyncStatusMessage,
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Dismiss sync status",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OnDeviceAiSection(
+    uiState: SettingsUiState,
+    onSetAiEnabled: (Boolean) -> Unit,
+    onSetAiWifiOnly: (Boolean) -> Unit,
+    onStartAiModelDownload: () -> Unit,
+    onCancelAiModelDownload: () -> Unit,
+    onDeleteAiModel: () -> Unit,
+) {
+    val reducedMotion = MoneflectThemeTokens.isReducedMotion
+    val modelState = uiState.aiModelState
+    val statusBadge = when (modelState) {
+        is ModelDownloadState.Ready -> "Ready"
+        is ModelDownloadState.Downloading -> "Downloading"
+        is ModelDownloadState.Verifying -> "Verifying"
+        is ModelDownloadState.WaitingForWifi -> "Waiting for Wi-Fi"
+        is ModelDownloadState.Failed -> "Failed"
+        is ModelDownloadState.Cancelled -> "Cancelled"
+        is ModelDownloadState.NotInstalled, is ModelDownloadState.DeclinedByUser, null -> "Not installed"
+    }
+
+    SectionCard(
+        title = "On-Device AI",
+        subtitle = "Optional Gemma 3 1B model for ambiguous transaction categorization",
+        trailing = {
+            StatusPillBadge(
+                label = statusBadge,
+                isActive = modelState is ModelDownloadState.Ready,
+            )
+        },
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Psychology,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Enable AI fallback",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "Deterministic parsers always run first; runs locally on device.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MoneflectThemeTokens.extendedColors.mutedText,
+                    )
+                }
+            }
+            Switch(
+                checked = uiState.aiEnabled,
+                onCheckedChange = onSetAiEnabled,
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Download over Wi-Fi only",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Switch(
+                checked = uiState.aiWifiOnly,
+                onCheckedChange = onSetAiWifiOnly,
+            )
+        }
+
+        if (modelState is ModelDownloadState.Downloading) {
+            val pct = (modelState.progressFraction * 100.0).toInt().coerceIn(0, 100)
+            if (reducedMotion) {
+                Text(
+                    text = "Downloading Gemma 3 1B: $pct%",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            } else {
+                LinearProgressIndicator(
+                    progress = { modelState.progressFraction.toFloat() },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+
+        if (modelState is ModelDownloadState.Failed) {
+            Text(
+                text = modelState.reason,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            when (modelState) {
+                is ModelDownloadState.Downloading, is ModelDownloadState.Verifying -> {
+                    OutlinedButton(
+                        onClick = onCancelAiModelDownload,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Text("Cancel download", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+
+                is ModelDownloadState.Ready -> {
+                    OutlinedButton(
+                        onClick = onDeleteAiModel,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Delete model", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+
+                else -> {
+                    Button(
+                        onClick = onStartAiModelDownload,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Download,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Download Gemma 3 1B", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CloudBackupAndUpdatesSection(
+    uiState: SettingsUiState,
+    onRunCloudBackup: (String) -> Unit,
+    onRestoreLatestCloudBackup: (String?) -> Unit,
+    onDisconnectCloudAccount: () -> Unit,
+    onCheckForOtaUpdate: () -> Unit,
+    onDownloadOtaUpdate: (OtaReleaseManifest) -> Unit,
+    onInstallOtaUpdate: (File) -> Unit,
+    onClearCloudMessages: () -> Unit,
+) {
+    val cloud = uiState.cloudBackupStatus
+    var showBackupSecretDialog by remember { mutableStateOf(false) }
+    var showRestoreSecretDialog by remember { mutableStateOf(false) }
+    var secretInput by remember { mutableStateOf("") }
+
+    SectionCard(
+        title = "Cloud Backup & Updates",
+        subtitle = "Zero-knowledge encrypted Firebase backup and signed OTA updates",
+        trailing = {
+            StatusPillBadge(
+                label = if (cloud.isSignedIn) "Connected" else "Offline",
+                isActive = cloud.isSignedIn,
+            )
+        },
+    ) {
+        Text(
+            text = if (cloud.isSignedIn) {
+                "${cloud.userEmail ?: "Signed in"} · ${cloud.cloudBackups.size} cloud backup(s)"
+            } else {
+                "Sign in to enable encrypted Firebase backups."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MoneflectThemeTokens.extendedColors.mutedText,
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Button(
+                onClick = {
+                    secretInput = ""
+                    showBackupSecretDialog = true
+                },
+                enabled = cloud.isSignedIn && !cloud.isBusy,
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CloudUpload,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Backup Now", style = MaterialTheme.typography.labelLarge)
+            }
+
+            OutlinedButton(
+                onClick = {
+                    secretInput = ""
+                    showRestoreSecretDialog = true
+                },
+                enabled = cloud.isSignedIn && !cloud.isBusy && cloud.cloudBackups.isNotEmpty(),
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CloudDownload,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Restore", style = MaterialTheme.typography.labelLarge)
+            }
+        }
+
+        if (cloud.isSignedIn) {
+            TextButton(
+                onClick = onDisconnectCloudAccount,
+                enabled = !cloud.isBusy,
+            ) {
+                Text("Disconnect cloud account", style = MaterialTheme.typography.labelMedium)
+            }
+        }
+
+        HorizontalDivider(color = MoneflectThemeTokens.extendedColors.divider)
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = "App Updates (OTA)",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                val otaLabel = when (val ota = cloud.otaState) {
+                    OtaUpgradeState.Idle -> "Verify SHA-256 & Ed25519 signed releases"
+                    OtaUpgradeState.Checking -> "Checking release manifest..."
+                    OtaUpgradeState.UpToDate -> "You are on the latest version"
+                    is OtaUpgradeState.UpdateAvailable -> "Update available: v${ota.manifest.versionName}"
+                    is OtaUpgradeState.Downloading -> "Downloading update..."
+                    is OtaUpgradeState.Verifying -> "Verifying checksum and signature..."
+                    is OtaUpgradeState.ReadyToInstall -> "Verified v${ota.manifest.versionName} ready to install"
+                    is OtaUpgradeState.Error -> ota.message
+                }
+                Text(
+                    text = otaLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (cloud.otaState is OtaUpgradeState.Error) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MoneflectThemeTokens.extendedColors.mutedText
+                    },
+                )
+            }
+
+            when (val ota = cloud.otaState) {
+                is OtaUpgradeState.UpdateAvailable -> {
+                    Button(
+                        onClick = { onDownloadOtaUpdate(ota.manifest) },
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Text("Download", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+
+                is OtaUpgradeState.ReadyToInstall -> {
+                    Button(
+                        onClick = { onInstallOtaUpdate(ota.apkFile) },
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Text("Install", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+
+                else -> {
+                    OutlinedButton(
+                        onClick = onCheckForOtaUpdate,
+                        enabled = cloud.otaState !is OtaUpgradeState.Checking &&
+                            cloud.otaState !is OtaUpgradeState.Downloading &&
+                            cloud.otaState !is OtaUpgradeState.Verifying,
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SystemUpdate,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Check", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+        }
+
+        cloud.statusMessage?.let { status ->
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = status,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        onClick = onClearCloudMessages,
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Dismiss cloud status",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        cloud.errorMessage?.let { error ->
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.errorContainer,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = error,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        onClick = onClearCloudMessages,
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Dismiss cloud error",
+                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showBackupSecretDialog) {
+        AlertDialog(
+            onDismissRequest = { showBackupSecretDialog = false },
+            title = { Text("Recovery Secret") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Enter your recovery secret (min 12 chars) to wrap the backup key.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    OutlinedTextField(
+                        value = secretInput,
+                        onValueChange = { secretInput = it },
+                        label = { Text("Recovery secret") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val value = secretInput
+                        secretInput = ""
+                        showBackupSecretDialog = false
+                        onRunCloudBackup(value)
+                    },
+                    enabled = secretInput.length >= 12,
+                ) {
+                    Text("Backup")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBackupSecretDialog = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+
+    if (showRestoreSecretDialog) {
+        AlertDialog(
+            onDismissRequest = { showRestoreSecretDialog = false },
+            title = { Text("Restore Latest Backup") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Optional: enter recovery secret if restoring on a new device.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    OutlinedTextField(
+                        value = secretInput,
+                        onValueChange = { secretInput = it },
+                        label = { Text("Recovery secret (optional)") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val value = secretInput
+                        secretInput = ""
+                        showRestoreSecretDialog = false
+                        onRestoreLatestCloudBackup(value.takeIf { it.isNotBlank() })
+                    },
+                ) {
+                    Text("Restore")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRestoreSecretDialog = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
 }

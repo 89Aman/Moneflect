@@ -3,6 +3,8 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
     alias(libs.plugins.room)
+    alias(libs.plugins.google.services)
+    alias(libs.plugins.firebase.crashlytics)
 }
 
 android {
@@ -25,7 +27,8 @@ android {
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
+                "proguard-rules.pro",
+                "../hardening/proguard-rules.pro"
             )
         }
     }
@@ -52,6 +55,15 @@ room {
 }
 
 dependencies {
+    implementation(project(":part2:contracts"))
+    implementation(project(":part2:reconciliation"))
+    implementation(project(":part2:connectors"))
+    implementation(project(":part2:local-ai"))
+    implementation(project(":core:backup-crypto"))
+    implementation(project(":feature:backup-cloud"))
+    implementation(project(":feature:ota-update"))
+    implementation(project(":feature:settings-backup"))
+
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
@@ -75,7 +87,17 @@ dependencies {
     implementation(libs.androidx.sqlite.ktx)
     implementation(libs.androidx.biometric)
     implementation(libs.androidx.datastore.preferences)
+    implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.coroutines.play.services)
+    implementation(libs.kotlinx.serialization.json)
+
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.auth)
+    implementation(libs.firebase.firestore)
+    implementation(libs.firebase.storage)
+    implementation(libs.firebase.crashlytics)
+    debugImplementation(libs.firebase.appcheck.debug)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

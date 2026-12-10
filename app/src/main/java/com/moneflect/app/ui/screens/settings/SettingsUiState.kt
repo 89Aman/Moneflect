@@ -1,7 +1,12 @@
 package com.moneflect.app.ui.screens.settings
 
 import com.moneflect.app.data.local.MoneflectDatabase
+import com.moneflect.app.integration.part3.Part3BackupStatus
 import com.moneflect.app.security.BiometricLockManager
+import com.moneflect.part2.contracts.model.PermissionStatus
+import com.moneflect.part2.contracts.model.SourceType
+import com.moneflect.part2.contracts.model.SyncStatus
+import com.moneflect.part2.localai.model.ModelDownloadState
 
 enum class ExportFormat(val label: String, val fileExtension: String) {
     JSON("JSON", "json"),
@@ -27,6 +32,16 @@ data class SettingsAppIconItem(
     val tagline: String,
 )
 
+data class DataSourceSummary(
+    val sourceType: SourceType,
+    val label: String,
+    val isEnabled: Boolean,
+    val permissionStatus: PermissionStatus,
+    val syncStatus: SyncStatus,
+    val lastSyncAtEpochMillis: Long? = null,
+    val lastError: String? = null,
+)
+
 data class SettingsUiState(
     val biometricLockEnabled: Boolean = false,
     val inactivityTimeoutMs: Long = BiometricLockManager.DEFAULT_INACTIVITY_TIMEOUT_MS,
@@ -37,6 +52,13 @@ data class SettingsUiState(
     val activeExportFormat: ExportFormat? = null,
     val lastExport: ExportConfirmation? = null,
     val exportError: String? = null,
+    val dataSources: List<DataSourceSummary> = emptyList(),
+    val isSyncingSources: Boolean = false,
+    val syncStatusMessage: String? = null,
+    val aiEnabled: Boolean = false,
+    val aiWifiOnly: Boolean = true,
+    val aiModelState: ModelDownloadState? = null,
+    val cloudBackupStatus: Part3BackupStatus = Part3BackupStatus(),
 ) {
     companion object {
         const val DEFAULT_ICON_KEY: String = "growth"

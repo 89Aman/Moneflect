@@ -149,6 +149,8 @@ class MainActivity : FragmentActivity() {
                     localExportRepository = container.localExportRepository,
                     biometricLockManager = container.biometricLockManager,
                     isDatabaseEncrypted = true,
+                    part2Coordinator = container.part2Coordinator,
+                    part3Coordinator = container.part3Coordinator,
                 ),
             )
 
