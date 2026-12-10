@@ -12,6 +12,7 @@ navigationCompose = "2.10.2"
 sqlcipher = "4.20.0"
 sqlite = "2.7.0"
 biometric = "1.1.0"
+fragmentKtx = "1.8.6"
 datastore = "1.3.0"
 coroutines = "1.10.2"
 serializationJson = "1.13.0"
@@ -51,6 +52,7 @@ androidx-room-testing = { group = "androidx.room", name = "room-testing", versio
 sqlcipher-android = { group = "net.zetetic", name = "sqlcipher-android", version.ref = "sqlcipher" }
 androidx-sqlite-ktx = { group = "androidx.sqlite", name = "sqlite-ktx", version.ref = "sqlite" }
 androidx-biometric = { group = "androidx.biometric", name = "biometric", version.ref = "biometric" }
+androidx-fragment-ktx = { group = "androidx.fragment", name = "fragment-ktx", version.ref = "fragmentKtx" }
 androidx-datastore-preferences = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastore" }
 androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "work" }
 androidx-work-testing = { group = "androidx.work", name = "work-testing", version.ref = "work" }

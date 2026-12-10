@@ -1,11 +1,11 @@
 {
-  "versionCode": 3,
-  "versionName": "0.1.2",
-  "downloadUrl": "https://github.com/89Aman/Moneflect/releases/download/v0.1.2/app-release.apk",
-  "sha256Checksum": "1d3a3d9eb1864e56bee61ccfefda009902d4418eabf62ab2eb96af0232f72631",
-  "sizeBytes": 14013024,
+  "versionCode": 4,
+  "versionName": "0.1.3",
+  "downloadUrl": "https://github.com/89Aman/Moneflect/releases/download/v0.1.3/app-release.apk",
+  "sha256Checksum": "0fe3515b02d2756955f091307b4addbf05346f517844d6da99f92cbb305041cf",
+  "sizeBytes": 14029546,
   "minAndroidSdk": 26,
-  "releaseNotes": "Added REQUEST_INSTALL_PACKAGES permission, automatic OTA check on Settings open, and top Update Available banner.",
-  "publishedAtEpochMs": 1796920000000,
+  "releaseNotes": "Fixed file-picker requestCode crash (fragment-ktx 1.8.6) and fixed OTA download progress + unknown-sources permission prompt.",
+  "publishedAtEpochMs": 1796922000000,
   "mandatory": false
 }

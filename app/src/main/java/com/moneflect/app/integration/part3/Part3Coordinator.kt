@@ -73,6 +73,7 @@ class Part3Coordinator(
     private val workingDir: File,
     private val otaUpgradeManager: OtaUpgradeManager,
     private val installApk: (File) -> ApkInstallLaunchResult,
+    private val launchSettingsIntent: (android.content.Intent) -> Unit = {},
     private val crashReporter: PrivacySafeCrashReporter = FirebasePrivacySafeCrashReporter(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
@@ -252,12 +253,38 @@ class Part3Coordinator(
     }
 
     suspend fun downloadAndVerifyOta(manifest: OtaReleaseManifest): OtaUpgradeState {
+        _status.update {
+            it.copy(
+                otaState = OtaUpgradeState.Downloading(0L, manifest.sizeBytes),
+                errorMessage = null,
+            )
+        }
         val next = otaUpgradeManager.downloadAndVerify(manifest)
         _status.update { it.copy(otaState = next) }
         return next
     }
 
-    fun launchOtaInstall(apkFile: File): ApkInstallLaunchResult = installApk(apkFile)
+    fun launchOtaInstall(apkFile: File): ApkInstallLaunchResult {
+        val result = installApk(apkFile)
+        when (result) {
+            ApkInstallLaunchResult.Launched -> {
+                _status.update { it.copy(statusMessage = "Opening system installer...", errorMessage = null) }
+            }
+            is ApkInstallLaunchResult.UnknownSourcesPermissionRequired -> {
+                launchSettingsIntent(result.settingsIntent)
+                _status.update {
+                    it.copy(
+                        statusMessage = "Allow 'Install unknown apps' for Moneflect, then tap Install again.",
+                        errorMessage = null,
+                    )
+                }
+            }
+            is ApkInstallLaunchResult.Failed -> {
+                _status.update { it.copy(errorMessage = result.message) }
+            }
+        }
+        return result
+    }
 
     suspend fun disconnectCloudAccount(): Result<Unit> {
         val res = authProvider.disconnectAndRevoke()
@@ -320,6 +347,7 @@ class Part3Coordinator(
                 workingDir = File(appContext.filesDir, "cloud_backups"),
                 otaUpgradeManager = otaUpgradeManager,
                 installApk = { apkFile -> apkInstaller.launchInstall(appContext, apkFile) },
+                launchSettingsIntent = { intent -> runCatching { appContext.startActivity(intent) } },
             )
         }
     }

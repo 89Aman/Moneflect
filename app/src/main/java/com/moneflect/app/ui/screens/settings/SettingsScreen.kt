@@ -288,6 +288,12 @@ private fun SettingsContent(
                                     Text("Install", style = MaterialTheme.typography.labelMedium)
                                 }
                             }
+                            is OtaUpgradeState.Downloading, is OtaUpgradeState.Verifying -> {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                            }
                             else -> Unit
                         }
                     },
