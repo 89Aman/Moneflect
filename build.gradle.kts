@@ -9,24 +9,28 @@ plugins {
     alias(libs.plugins.kotlin.serialization) apply false
     alias(libs.plugins.ksp) apply false
     alias(libs.plugins.room) apply false
+    alias(libs.plugins.google.services) apply false
+    alias(libs.plugins.firebase.crashlytics) apply false
 }
 
 subprojects {
     plugins.withId("org.jetbrains.kotlin.jvm") {
         extensions.configure<KotlinJvmProjectExtension> {
             compilerOptions {
-                jvmTarget.set(JvmTarget.JVM_21)
+                jvmTarget.set(JvmTarget.JVM_17)
                 freeCompilerArgs.add("-Xjsr305=strict")
             }
         }
 
         tasks.withType<JavaCompile>().configureEach {
-            sourceCompatibility = "21"
-            targetCompatibility = "21"
+            sourceCompatibility = "17"
+            targetCompatibility = "17"
         }
 
-        tasks.withType<Test>().configureEach {
-            useJUnitPlatform()
+        if (path.startsWith(":part2:")) {
+            tasks.withType<Test>().configureEach {
+                useJUnitPlatform()
+            }
         }
     }
 }

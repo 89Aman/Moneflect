@@ -1,0 +1,356 @@
+package com.moneflect.app.integration.part2
+
+import com.moneflect.app.data.local.dao.AccountDao
+import com.moneflect.app.data.local.dao.AppSettingDao
+import com.moneflect.app.data.local.dao.AuditEventDao
+import com.moneflect.app.data.local.dao.CategoryDao
+import com.moneflect.app.data.local.dao.CibilSnapshotDao
+import com.moneflect.app.data.local.dao.CreditCardDao
+import com.moneflect.app.data.local.dao.MerchantRuleDao
+import com.moneflect.app.data.local.dao.TransactionDao
+import com.moneflect.app.data.local.entity.AccountEntity
+import com.moneflect.app.data.local.entity.AccountTypes
+import com.moneflect.app.data.local.entity.AppSettingEntity
+import com.moneflect.app.data.local.entity.AuditEventEntity
+import com.moneflect.app.data.local.entity.CardPaymentEntity
+import com.moneflect.app.data.local.entity.CardStatementEntity
+import com.moneflect.app.data.local.entity.CategoryEntity
+import com.moneflect.app.data.local.entity.CibilSnapshotEntity
+import com.moneflect.app.data.local.entity.CreditCardEntity
+import com.moneflect.app.data.local.entity.DefaultCategories
+import com.moneflect.app.data.local.entity.MerchantRuleEntity
+import com.moneflect.app.data.local.entity.TransactionEntity
+import com.moneflect.app.data.local.entity.TransactionSourceEntity
+import com.moneflect.app.data.repository.SettingsRepository
+import com.moneflect.part2.connectors.gmail.GmailApiClient
+import com.moneflect.part2.connectors.gmail.GmailMessage
+import com.moneflect.part2.connectors.gmail.GmailPage
+import com.moneflect.part2.connectors.notifications.IncomingNotification
+import com.moneflect.part2.connectors.notifications.KnownBankingApps
+import com.moneflect.part2.connectors.notifications.NotificationDiscardReason
+import com.moneflect.part2.connectors.notifications.NotificationProcessResult
+import com.moneflect.part2.connectors.saf.SafDocumentHandle
+import com.moneflect.part2.connectors.saf.SafDocumentOpener
+import com.moneflect.part2.connectors.saf.SafImportKind
+import com.moneflect.part2.contracts.model.SourceType
+import com.moneflect.part2.contracts.service.ProcessingOutcome
+import com.moneflect.part2.localai.download.ArtifactDownloader
+import com.moneflect.part2.localai.download.NetworkPolicyChecker
+import com.moneflect.part2.localai.download.NetworkState
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.nio.file.Files
+import java.time.LocalDate
+import java.time.ZoneOffset
+
+class Part2IntegrationBridgeTest {
+
+    private val fixedNow = LocalDate.of(2026, 7, 1)
+        .atTime(10, 0)
+        .toInstant(ZoneOffset.UTC)
+        .toEpochMilli()
+
+    @Test
+    fun notificationAndGmailWithSameUtrDeduplicateIntoSingleTransactionWithTwoSources() = runTest {
+        val harness = createHarness(
+            gmailMessages = listOf(
+                GmailMessage(
+                    messageId = "gmail-msg-1",
+                    fromAddress = "alerts@hdfcbank.net",
+                    subject = "HDFC Bank Alert",
+                    bodyText = "Rs.450.00 debited from A/c XX1234 to Swiggy on 01-07-2026. Ref UTR123456789.",
+                    internalDateEpochMillis = fixedNow + 60_000L,
+                ),
+            ),
+        )
+        harness.seedDefaultAccount()
+
+        harness.coordinator.setSourceEnabled(SourceType.NOTIFICATION, enabled = true)
+        harness.coordinator.setAllowedBankingApps(setOf(KnownBankingApps.HDFC_BANK))
+        harness.coordinator.setSourceEnabled(SourceType.GMAIL, enabled = true)
+
+        val notifResult = harness.coordinator.onNotificationPosted(
+            IncomingNotification(
+                notificationId = "notif-1",
+                packageName = KnownBankingApps.HDFC_BANK,
+                title = "HDFC Bank",
+                text = "Rs.450.00 debited from A/c XX1234 at Swiggy. Ref UTR123456789",
+                postedAtEpochMillis = fixedNow,
+            ),
+        )
+        assertTrue(notifResult is NotificationProcessResult.Processed)
+        val processedOutcome = (notifResult as NotificationProcessResult.Processed).outcome
+        assertTrue(processedOutcome is ProcessingOutcome.Accepted)
+
+        harness.coordinator.syncNow(SourceType.GMAIL)
+
+        val activeTxs = harness.transactionDao.getAllActive()
+        assertEquals(1, activeTxs.size)
+        val tx = activeTxs.first()
+        assertEquals(45_000L, tx.amountMinor)
+        assertEquals("acct_hdfc", tx.accountId)
+
+        val sources = harness.transactionDao.getSourcesForTransaction(tx.id)
+        assertEquals(2, sources.size)
+        assertEquals(setOf("NOTIFICATION", "GMAIL"), sources.map { it.sourceType }.toSet())
+    }
+
+    @Test
+    fun otpAndUnlistedPackagesAreDiscardedBeforePersisting() = runTest {
+        val harness = createHarness()
+        harness.seedDefaultAccount()
+        harness.coordinator.setSourceEnabled(SourceType.NOTIFICATION, enabled = true)
+        harness.coordinator.setAllowedBankingApps(setOf(KnownBankingApps.HDFC_BANK))
+
+        val otpResult = harness.coordinator.onNotificationPosted(
+            IncomingNotification(
+                notificationId = "notif-otp",
+                packageName = KnownBankingApps.HDFC_BANK,
+                title = "HDFC Bank OTP",
+                text = "Your OTP is 482910 for Rs.500.00 transaction. Do not share.",
+                postedAtEpochMillis = fixedNow,
+            ),
+        )
+        assertTrue(otpResult is NotificationProcessResult.Discarded)
+        assertEquals(
+            NotificationDiscardReason.SENSITIVE_AUTH_CONTENT,
+            (otpResult as NotificationProcessResult.Discarded).reason,
+        )
+
+        val unlistedResult = harness.coordinator.onNotificationPosted(
+            IncomingNotification(
+                notificationId = "notif-chat",
+                packageName = "com.whatsapp",
+                title = "Friend",
+                text = "Paid Rs.500.00 to Swiggy",
+                postedAtEpochMillis = fixedNow,
+            ),
+        )
+        assertTrue(unlistedResult is NotificationProcessResult.Discarded)
+        assertEquals(
+            NotificationDiscardReason.PACKAGE_NOT_ALLOWLISTED,
+            (unlistedResult as NotificationProcessResult.Discarded).reason,
+        )
+
+        assertTrue(harness.transactionDao.getAllActive().isEmpty())
+    }
+
+    @Test
+    fun safCsvImportPersistsNormalizedTransactionsAndAuditEvent() = runTest {
+        val csvContent = """
+            Date,Description,Debit,Credit,Reference
+            2026-07-01,Swiggy Order,320.00,,UTR99887766
+        """.trimIndent()
+
+        val harness = createHarness(safContent = csvContent)
+        harness.seedDefaultAccount()
+
+        val result = harness.coordinator.importSafDocument(
+            SafDocumentHandle(
+                uri = "content://com.android.providers.downloads/document/statement.csv",
+                displayName = "statement.csv",
+                mimeType = "text/csv",
+                importKind = SafImportKind.BANK_STATEMENT_CSV,
+            ),
+        )
+
+        assertEquals(1, result.acceptedCount)
+        assertEquals(1, harness.transactionDao.getAllActive().size)
+        assertTrue(harness.auditDao.events.any { it.action == "IMPORT_STATEMENT_CSV" })
+    }
+
+    private fun createHarness(
+        gmailMessages: List<GmailMessage> = emptyList(),
+        safContent: String = "",
+    ): TestHarness {
+        val accountDao = InMemoryAccountDao()
+        val cardDao = InMemoryCreditCardDao()
+        val transactionDao = InMemoryTransactionDao()
+        val merchantRuleDao = InMemoryMerchantRuleDao()
+        val categoryDao = InMemoryCategoryDao()
+        val auditDao = InMemoryAuditDao()
+        val cibilDao = InMemoryCibilDao()
+        val settingDao = InMemoryAppSettingDao()
+        val settingsRepo = SettingsRepository(settingDao, auditDao) { fixedNow }
+        val modelsDir = Files.createTempDirectory("part2-bridge-test")
+
+        val coordinator = Part2Coordinator(
+            accountDao = accountDao,
+            creditCardDao = cardDao,
+            transactionDao = transactionDao,
+            merchantRuleDao = merchantRuleDao,
+            categoryDao = categoryDao,
+            auditEventDao = auditDao,
+            cibilSnapshotDao = cibilDao,
+            settingsRepository = settingsRepo,
+            modelsDir = modelsDir,
+            documentOpener = SafDocumentOpener { ByteArrayInputStream(safContent.toByteArray(Charsets.UTF_8)) },
+            networkPolicyChecker = NetworkPolicyChecker { NetworkState.WIFI },
+            artifactDownloader = object : ArtifactDownloader {
+                override suspend fun download(
+                    spec: com.moneflect.part2.localai.model.ModelArtifactSpec,
+                    destinationFile: java.nio.file.Path,
+                    onProgress: (Long, Long) -> Unit,
+                ) = Unit
+            },
+            gmailApiClient = object : GmailApiClient {
+                override suspend fun fetchMessages(
+                    query: String,
+                    syncCursor: String?,
+                    oauthScope: String,
+                ): GmailPage = GmailPage(messages = gmailMessages, nextSyncCursor = "cursor-1")
+            },
+            clockMs = { fixedNow },
+        )
+
+        return TestHarness(
+            coordinator = coordinator,
+            accountDao = accountDao,
+            transactionDao = transactionDao,
+            auditDao = auditDao,
+        )
+    }
+
+    private class TestHarness(
+        val coordinator: Part2Coordinator,
+        val accountDao: InMemoryAccountDao,
+        val transactionDao: InMemoryTransactionDao,
+        val auditDao: InMemoryAuditDao,
+    ) {
+        suspend fun seedDefaultAccount() {
+            accountDao.upsert(
+                AccountEntity(
+                    id = "acct_hdfc",
+                    nickname = "HDFC Savings",
+                    bankOrProvider = "HDFC",
+                    accountType = AccountTypes.BANK_SAVINGS,
+                    maskedIdentifier = "XX1234",
+                    openingBalanceEffectiveAt = 1_000_000L,
+                    calculatedBalanceMinor = 500_000L,
+                    createdAt = 1_000_000L,
+                    updatedAt = 1_000_000L,
+                ),
+            )
+        }
+    }
+
+    private class InMemoryAccountDao : AccountDao {
+        private val map = LinkedHashMap<String, AccountEntity>()
+        private val flow = MutableStateFlow<List<AccountEntity>>(emptyList())
+        override suspend fun upsert(account: AccountEntity) {
+            map[account.id] = account
+            flow.value = map.values.filter { !it.isArchived }
+        }
+        override suspend fun update(account: AccountEntity) = upsert(account)
+        override suspend fun getById(id: String): AccountEntity? = map[id]
+        override fun observeActiveAccounts(): Flow<List<AccountEntity>> = flow
+        override suspend fun getAllAccounts(): List<AccountEntity> = map.values.toList()
+        override fun observeTotalAssetAccountsBalanceMinor(): Flow<Long> = MutableStateFlow(0L)
+        override fun observeTotalManualDebtMinor(): Flow<Long> = MutableStateFlow(0L)
+        override suspend fun updateCalculatedBalance(accountId: String, calculatedBalanceMinor: Long, updatedAt: Long) {}
+        override suspend fun confirmBalance(accountId: String, confirmedBalanceMinor: Long, confidence: String, source: String, syncedAt: Long) {}
+        override suspend fun setArchived(accountId: String, archived: Boolean, updatedAt: Long) {}
+    }
+
+    private class InMemoryCreditCardDao : CreditCardDao {
+        private val cards = LinkedHashMap<String, CreditCardEntity>()
+        override suspend fun upsertCard(card: CreditCardEntity) { cards[card.id] = card }
+        override suspend fun updateCard(card: CreditCardEntity) = upsertCard(card)
+        override suspend fun getCardById(id: String): CreditCardEntity? = cards[id]
+        override fun observeActiveCards(): Flow<List<CreditCardEntity>> = MutableStateFlow(cards.values.toList())
+        override suspend fun getAllCards(): List<CreditCardEntity> = cards.values.toList()
+        override fun observeTotalOutstandingMinor(): Flow<Long> = MutableStateFlow(0L)
+        override suspend fun updateOutstanding(cardId: String, outstandingMinor: Long, updatedAt: Long) {}
+        override suspend fun upsertStatement(statement: CardStatementEntity) {}
+        override suspend fun getStatementById(statementId: String): CardStatementEntity? = null
+        override fun observeStatementsForCard(cardId: String): Flow<List<CardStatementEntity>> = MutableStateFlow(emptyList())
+        override suspend fun getAllStatements(): List<CardStatementEntity> = emptyList()
+        override fun observeUpcomingStatements(fromMillis: Long, toMillis: Long): Flow<List<CardStatementEntity>> = MutableStateFlow(emptyList())
+        override suspend fun updateStatementPaymentProgress(statementId: String, paidAmountMinor: Long, status: String, updatedAt: Long) {}
+        override suspend fun insertPayment(payment: CardPaymentEntity) {}
+        override fun observePaymentsForCard(cardId: String): Flow<List<CardPaymentEntity>> = MutableStateFlow(emptyList())
+        override suspend fun getAllPayments(): List<CardPaymentEntity> = emptyList()
+    }
+
+    private class InMemoryTransactionDao : TransactionDao {
+        private val txs = LinkedHashMap<String, TransactionEntity>()
+        private val sources = mutableListOf<TransactionSourceEntity>()
+        override suspend fun upsert(transaction: TransactionEntity) { txs[transaction.id] = transaction }
+        override suspend fun update(transaction: TransactionEntity) = upsert(transaction)
+        override suspend fun getById(id: String): TransactionEntity? = txs[id]
+        override fun observeRecent(limit: Int): Flow<List<TransactionEntity>> = MutableStateFlow(txs.values.take(limit))
+        override fun observeAwaitingReview(): Flow<List<TransactionEntity>> = MutableStateFlow(emptyList())
+        override fun searchFiltered(query: String?, accountId: String?, categoryId: String?, transactionType: String?, direction: String?, fromDate: Long?, toDate: Long?): Flow<List<TransactionEntity>> = MutableStateFlow(txs.values.toList())
+        override fun observeByAccount(accountId: String): Flow<List<TransactionEntity>> = MutableStateFlow(emptyList())
+        override fun observeByCreditCard(creditCardId: String): Flow<List<TransactionEntity>> = MutableStateFlow(emptyList())
+        override fun observePeriodIncomeMinor(fromDate: Long, toDate: Long): Flow<Long> = MutableStateFlow(0L)
+        override fun observePeriodNetExpenseMinor(fromDate: Long, toDate: Long): Flow<Long> = MutableStateFlow(0L)
+        override suspend fun softDelete(id: String, updatedAt: Long) {}
+        override suspend fun getAllActive(): List<TransactionEntity> = txs.values.filter { !it.isDeleted }
+        override suspend fun insertSource(source: TransactionSourceEntity) { sources.add(source) }
+        override suspend fun getSourcesForTransaction(transactionId: String): List<TransactionSourceEntity> =
+            sources.filter { it.transactionId == transactionId }
+    }
+
+    private class InMemoryMerchantRuleDao : MerchantRuleDao {
+        private val rules = LinkedHashMap<String, MerchantRuleEntity>()
+        override suspend fun upsert(rule: MerchantRuleEntity) { rules[rule.id] = rule }
+        override fun observeAll(): Flow<List<MerchantRuleEntity>> = MutableStateFlow(rules.values.toList())
+        override suspend fun getAll(): List<MerchantRuleEntity> = rules.values.toList()
+        override suspend fun getByPattern(pattern: String): MerchantRuleEntity? = rules.values.firstOrNull { it.merchantPattern == pattern }
+        override suspend fun deleteById(id: String) { rules.remove(id) }
+    }
+
+    private class InMemoryCategoryDao : CategoryDao {
+        private val categories = DefaultCategories.seedList().associateByTo(LinkedHashMap()) { it.id }
+        override suspend fun insertAllIgnore(categories: List<CategoryEntity>) {
+            categories.forEach { this.categories.putIfAbsent(it.id, it) }
+        }
+        override suspend fun upsert(category: CategoryEntity) { categories[category.id] = category }
+        override fun observeAll(): Flow<List<CategoryEntity>> = MutableStateFlow(categories.values.toList())
+        override suspend fun getAll(): List<CategoryEntity> = categories.values.toList()
+        override suspend fun getById(id: String): CategoryEntity? = categories[id]
+        override suspend fun count(): Int = categories.size
+        override suspend fun deleteCustomCategory(id: String) { categories.remove(id) }
+    }
+
+    private class InMemoryAuditDao : AuditEventDao {
+        val events = mutableListOf<AuditEventEntity>()
+        override suspend fun insert(event: AuditEventEntity) { events.add(event) }
+        override fun observeRecent(limit: Int): Flow<List<AuditEventEntity>> = MutableStateFlow(events.take(limit))
+        override fun observeForEntity(entityType: String, entityId: String): Flow<List<AuditEventEntity>> = MutableStateFlow(emptyList())
+        override suspend fun getAll(): List<AuditEventEntity> = events.toList()
+        override suspend fun count(): Int = events.size
+    }
+
+    private class InMemoryCibilDao : CibilSnapshotDao {
+        private val items = LinkedHashMap<String, CibilSnapshotEntity>()
+        override suspend fun upsert(snapshot: CibilSnapshotEntity) { items[snapshot.id] = snapshot }
+        override fun observeHistory(): Flow<List<CibilSnapshotEntity>> = MutableStateFlow(items.values.toList())
+        override fun observeLatest(): Flow<CibilSnapshotEntity?> = MutableStateFlow(items.values.firstOrNull())
+        override suspend fun getAll(): List<CibilSnapshotEntity> = items.values.toList()
+        override suspend fun deleteById(id: String) { items.remove(id) }
+    }
+
+    private class InMemoryAppSettingDao : AppSettingDao {
+        private val settings = LinkedHashMap<String, AppSettingEntity>()
+        private val flow = MutableStateFlow<List<AppSettingEntity>>(emptyList())
+        override suspend fun upsert(setting: AppSettingEntity) {
+            settings[setting.key] = setting
+            flow.value = settings.values.toList()
+        }
+        override fun observeAll(): Flow<List<AppSettingEntity>> = flow
+        override fun observeValue(key: String): Flow<String?> = flow.map { list -> list.firstOrNull { it.key == key }?.value }
+        override suspend fun getValue(key: String): String? = settings[key]?.value
+        override suspend fun delete(key: String) {
+            settings.remove(key)
+            flow.value = settings.values.toList()
+        }
+    }
+}
