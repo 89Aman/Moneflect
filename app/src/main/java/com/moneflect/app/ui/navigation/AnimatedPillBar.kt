@@ -41,6 +41,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.moneflect.app.ui.theme.MoneflectThemeTokens
 
 private const val SLIDE_DURATION_MS = 220
@@ -102,7 +103,7 @@ fun AnimatedPillBar(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 24.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Surface(
@@ -112,12 +113,12 @@ fun AnimatedPillBar(
             shadowElevation = 2.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(64.dp),
+                .height(52.dp),
         ) {
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(4.dp),
+                    .padding(3.dp),
             ) {
                 val tabWidth = maxWidth / destinations.size
 
@@ -185,11 +186,11 @@ fun AnimatedPillBar(
                                 },
                                 contentDescription = destination.label,
                                 tint = contentColor,
-                                modifier = Modifier.size(22.dp),
+                                modifier = Modifier.size(18.dp),
                             )
                             Text(
                                 text = destination.label,
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                 color = contentColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,

@@ -63,6 +63,7 @@
 -keep class com.google.firebase.firestore.** { *; }
 -keep class com.google.firebase.storage.** { *; }
 -keep class com.google.firebase.appcheck.** { *; }
+-dontwarn com.google.firebase.appcheck.debug.**
 -keep class com.google.firebase.crashlytics.** { *; }
 -keepattributes RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations
 

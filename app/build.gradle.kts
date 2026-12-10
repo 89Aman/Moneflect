@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -6,6 +8,18 @@ plugins {
     alias(libs.plugins.google.services)
     alias(libs.plugins.firebase.crashlytics)
 }
+
+val localProperties = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) {
+        file.inputStream().use { load(it) }
+    }
+}
+val releaseStoreFileName = localProperties.getProperty("MONEFLECT_RELEASE_STORE_FILE")
+val releaseStoreFile = releaseStoreFileName?.let { project.file(it) }?.takeIf { it.exists() }
+val releaseStorePassword = localProperties.getProperty("MONEFLECT_RELEASE_STORE_PASSWORD")
+val releaseKeyAlias = localProperties.getProperty("MONEFLECT_RELEASE_KEY_ALIAS")
+val releaseKeyPassword = localProperties.getProperty("MONEFLECT_RELEASE_KEY_PASSWORD")
 
 android {
     namespace = "com.moneflect.app"
@@ -22,9 +36,27 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (
+            releaseStoreFile != null &&
+            !releaseStorePassword.isNullOrBlank() &&
+            !releaseKeyAlias.isNullOrBlank() &&
+            !releaseKeyPassword.isNullOrBlank()
+        ) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig = signingConfigs.findByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",

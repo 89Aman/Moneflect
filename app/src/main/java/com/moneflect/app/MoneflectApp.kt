@@ -25,7 +25,7 @@ class MoneflectApp : Application() {
         super.onCreate()
         appScope.launch {
             initFirebase()
-            container.part2Coordinator
+            container.part2Coordinator.detectAndImportPersistentModelIfNeeded()
         }
     }
 

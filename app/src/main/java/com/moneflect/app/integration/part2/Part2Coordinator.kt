@@ -3,6 +3,7 @@ package com.moneflect.app.integration.part2
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.Environment
 import androidx.core.net.toUri
 import com.moneflect.app.data.local.MoneflectDatabase
 import com.moneflect.app.data.local.dao.AccountDao
@@ -37,6 +38,7 @@ import com.moneflect.part2.localai.download.ArtifactDownloader
 import com.moneflect.part2.localai.download.ModelArtifactManager
 import com.moneflect.part2.localai.download.NetworkPolicyChecker
 import com.moneflect.part2.localai.download.NetworkState
+import com.moneflect.part2.localai.download.Sha256Verifier
 import com.moneflect.part2.localai.model.LiteRtLmConfig
 import com.moneflect.part2.localai.model.ModelArtifactSpec
 import com.moneflect.part2.localai.model.ModelDownloadState
@@ -58,6 +60,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
@@ -91,6 +94,7 @@ class Part2Coordinator(
     liteRtLmRuntime: LiteRtLmRuntime = UnconfiguredLiteRtLmRuntime(),
     memoryMonitor: MemoryMonitor = DefaultMemoryMonitor(),
     private val clockMs: () -> Long = System::currentTimeMillis,
+    private val appContext: Context? = null,
 ) {
     private val clock = ClockProvider { clockMs() }
 
@@ -297,6 +301,70 @@ class Part2Coordinator(
         aiEngine.deleteModelAndUnload()
     }
 
+    /**
+     * Scans [persistentDirs] for an existing `.litertlm` model file when no model is currently active
+     * and imports it into app-private storage so the model survives app updates and reinstalls.
+     */
+    suspend fun detectAndImportPersistentModelIfNeeded(
+        persistentDirs: List<Path> = appContext?.let(::defaultPersistentModelDirs).orEmpty(),
+    ): Boolean {
+        if (modelArtifactManager.state.value is ModelDownloadState.Ready) {
+            return false
+        }
+
+        return withContext(Dispatchers.IO) {
+            for (dir in persistentDirs) {
+                val candidateFile = findFirstReadableModelFile(dir) ?: continue
+                val imported = try {
+                    val sizeBytes = Files.size(candidateFile)
+                    if (sizeBytes <= 0L) continue
+                    val sha256 = Sha256Verifier.computeSha256Hex(candidateFile)
+                    val spec = DEFAULT_GEMMA_SPEC.copy(
+                        fileName = candidateFile.fileName.toString(),
+                        exactSizeBytes = sizeBytes,
+                        expectedSha256 = sha256,
+                    )
+                    modelArtifactManager.sideloadModel(
+                        sourceFile = candidateFile,
+                        spec = spec,
+                        userConfirmed = true,
+                    ) is ModelDownloadState.Ready
+                } catch (_: SecurityException) {
+                    false
+                } catch (_: IOException) {
+                    false
+                }
+                if (imported) return@withContext true
+            }
+            false
+        }
+    }
+
+    private fun findFirstReadableModelFile(dir: Path): Path? {
+        return try {
+            if (!Files.isDirectory(dir)) return null
+            Files.list(dir).use { stream ->
+                var selected: Path? = null
+                val iterator = stream.iterator()
+                while (iterator.hasNext()) {
+                    val path = iterator.next()
+                    val name = path.fileName?.toString() ?: continue
+                    if (!name.endsWith(".litertlm") || name.contains("..")) continue
+                    if (Files.isRegularFile(path) && Files.isReadable(path) && Files.size(path) > 0L) {
+                        if (selected == null || name < selected.fileName.toString()) {
+                            selected = path
+                        }
+                    }
+                }
+                selected
+            }
+        } catch (_: SecurityException) {
+            null
+        } catch (_: IOException) {
+            null
+        }
+    }
+
     fun clearSyncMessage() {
         _lastSyncMessage.value = null
     }
@@ -307,6 +375,13 @@ class Part2Coordinator(
             version = "1.0.0",
             exactSizeBytes = 529_000_000L,
             expectedSha256 = "0".repeat(64),
+        )
+
+        fun defaultPersistentModelDirs(context: Context): List<Path> = listOfNotNull(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                ?.toPath()
+                ?.resolve("Moneflect"),
+            context.getExternalFilesDir("local-ai-models")?.toPath(),
         )
 
         fun create(
@@ -333,6 +408,7 @@ class Part2Coordinator(
                 networkPolicyChecker = AndroidNetworkPolicyChecker(appContext),
                 artifactDownloader = HttpArtifactDownloader(),
                 gmailApiClient = NoOpGmailApiClient(),
+                appContext = appContext,
             )
             Part2BridgeRegistry.coordinator = coordinator
             return coordinator
