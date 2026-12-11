@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import androidx.room.Upsert
 import com.moneflect.app.data.local.entity.TransactionEntity
 import com.moneflect.app.data.local.entity.TransactionSourceEntity
 import kotlinx.coroutines.flow.Flow
@@ -12,7 +13,7 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface TransactionDao {
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(transaction: TransactionEntity)
 
     @Update
@@ -129,4 +130,13 @@ interface TransactionDao {
 
     @Query("SELECT * FROM transaction_sources WHERE transaction_id = :transactionId ORDER BY source_timestamp ASC")
     suspend fun getSourcesForTransaction(transactionId: String): List<TransactionSourceEntity>
+
+    @Query("SELECT * FROM transaction_sources WHERE source_type = :sourceType AND external_source_id = :externalSourceId LIMIT 1")
+    suspend fun getSourceByExternalId(sourceType: String, externalSourceId: String): TransactionSourceEntity?
+
+    @Query("SELECT * FROM transaction_sources WHERE LOWER(bank_reference_id) = LOWER(:bankReferenceId)")
+    suspend fun getSourcesByBankReferenceId(bankReferenceId: String): List<TransactionSourceEntity>
+
+    @Query("SELECT external_source_id FROM transaction_sources WHERE source_type = :sourceType AND external_source_id IS NOT NULL")
+    suspend fun getAllExternalSourceIds(sourceType: String): List<String>
 }

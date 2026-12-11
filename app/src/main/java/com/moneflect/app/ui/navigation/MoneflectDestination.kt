@@ -54,4 +54,5 @@ object MoneflectRoutes {
     const val ACCOUNTS = "accounts"
     const val INSIGHTS = "insights"
     const val SETTINGS = "settings"
+    const val ASSISTANT = "assistant"
 }

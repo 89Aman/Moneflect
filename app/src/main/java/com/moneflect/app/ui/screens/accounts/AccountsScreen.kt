@@ -590,11 +590,6 @@ private fun AccountCard(
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 MetricMiniColumn(
-                    label = "Opening",
-                    value = formatMinorCurrency(account.openingBalanceMinor, account.currency),
-                    modifier = Modifier.weight(1f),
-                )
-                MetricMiniColumn(
                     label = "Tracked",
                     value = formatMinorCurrency(account.calculatedBalanceMinor, account.currency),
                     modifier = Modifier.weight(1f),
@@ -1802,9 +1797,6 @@ private fun AccountEditorDialog(
     var bank by remember(existing) { mutableStateOf(existing?.bankOrProvider ?: "") }
     var accountType by remember(existing) { mutableStateOf(existing?.accountType ?: AccountTypes.BANK_SAVINGS) }
     var maskedId by remember(existing) { mutableStateOf(existing?.maskedIdentifier ?: "") }
-    var openingText by remember(existing) {
-        mutableStateOf(existing?.let { (it.openingBalanceMinor / 100.0).toString() } ?: "0")
-    }
     var confirmedText by remember(existing) {
         mutableStateOf(existing?.confirmedBalanceMinor?.let { (it / 100.0).toString() } ?: "")
     }
@@ -1866,17 +1858,6 @@ private fun AccountEditorDialog(
                     }
                 }
                 OutlinedTextField(
-                    value = openingText,
-                    onValueChange = {
-                        openingText = it
-                        errorText = null
-                    },
-                    label = { Text("Opening Balance (₹)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
                     value = confirmedText,
                     onValueChange = {
                         confirmedText = it
@@ -1907,11 +1888,7 @@ private fun AccountEditorDialog(
                         errorText = "Bank or provider is required."
                         return@Button
                     }
-                    val openingMinor = parseMajorToMinor(openingText)
-                    if (openingMinor == null) {
-                        errorText = "Enter a valid opening balance."
-                        return@Button
-                    }
+                    val openingMinor = existing?.openingBalanceMinor ?: 0L
                     val confirmedMinor = if (confirmedText.isBlank()) {
                         null
                     } else {

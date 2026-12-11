@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import androidx.room.Upsert
 import com.moneflect.app.data.local.entity.CardPaymentEntity
 import com.moneflect.app.data.local.entity.CardStatementEntity
 import com.moneflect.app.data.local.entity.CreditCardEntity
@@ -13,7 +14,7 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface CreditCardDao {
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertCard(card: CreditCardEntity)
 
     @Update
@@ -43,7 +44,7 @@ interface CreditCardDao {
     suspend fun updateOutstanding(cardId: String, outstandingMinor: Long, updatedAt: Long)
 
     // Statements
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertStatement(statement: CardStatementEntity)
 
     @Query("SELECT * FROM card_statements WHERE id = :statementId LIMIT 1")

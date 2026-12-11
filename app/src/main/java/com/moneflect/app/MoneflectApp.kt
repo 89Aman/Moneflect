@@ -12,6 +12,7 @@ import com.moneflect.backup.cloud.BackupScheduleConfig
 import com.moneflect.backup.cloud.BackupWorkScheduler
 import com.moneflect.backup.cloud.ScheduledBackupExecutor
 import com.moneflect.backup.cloud.ScheduledBackupWorker
+import io.sentry.ScreenshotStrategyType
 import io.sentry.SentryOptions
 import io.sentry.android.core.SentryAndroid
 import kotlinx.coroutines.CoroutineScope
@@ -67,8 +68,9 @@ class MoneflectApp : Application() {
             options.isEnableUserInteractionTracing = false
             options.isAttachScreenshot = false
             options.isAttachViewHierarchy = false
-            options.sessionReplay.sessionSampleRate = 0.0
-            options.sessionReplay.onErrorSampleRate = 0.0
+            options.sessionReplay.sessionSampleRate = if (BuildConfig.DEBUG) 1.0 else 0.1
+            options.sessionReplay.onErrorSampleRate = 1.0
+            options.sessionReplay.screenshotStrategy = ScreenshotStrategyType.CANVAS
             options.logs.isEnabled = true
 
             // Preserve exception types and stack frames while dropping potentially sensitive content.
@@ -80,6 +82,15 @@ class MoneflectApp : Application() {
                 event.tags?.clear()
                 event.exceptions?.forEach { exception -> exception.value = null }
                 event
+            }
+
+            // Transactions use a separate callback; remove user and request context there too.
+            options.beforeSendTransaction = SentryOptions.BeforeSendTransactionCallback { transaction, _ ->
+                transaction.user = null
+                transaction.request = null
+                transaction.breadcrumbs = emptyList()
+                transaction.tags?.clear()
+                transaction
             }
         }
     }

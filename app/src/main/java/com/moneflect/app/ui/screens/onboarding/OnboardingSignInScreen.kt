@@ -66,6 +66,7 @@ fun OnboardingSignInScreen(
     onGoogleIdTokenReceived: (String?) -> Unit,
     onAllowAllAndScanNow: () -> Unit,
     onContinueOffline: () -> Unit,
+    onTargetCountsSelected: (bankAccounts: Int, creditCards: Int) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -75,6 +76,8 @@ fun OnboardingSignInScreen(
         mutableStateOf(FirebaseAuth.getInstance().currentUser?.email)
     }
     var includeGmailAlerts by remember { mutableStateOf(true) }
+    var expectedBankAccounts by remember { mutableStateOf(2) }
+    var expectedCreditCards by remember { mutableStateOf(1) }
     var isSigningIn by remember { mutableStateOf(false) }
     var authError by remember { mutableStateOf<String?>(null) }
 
@@ -328,6 +331,48 @@ fun OnboardingSignInScreen(
                         )
                     }
                 }
+
+                // Scan scope card
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MoneflectThemeTokens.extendedColors.divider),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            text = "Scan Scope",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        CountStepperRow(
+                            label = "Bank Accounts",
+                            value = expectedBankAccounts,
+                            minValue = 1,
+                            maxValue = 8,
+                            enabled = !isScanning,
+                            onValueChange = {
+                                expectedBankAccounts = it
+                                onTargetCountsSelected(expectedBankAccounts, expectedCreditCards)
+                            },
+                        )
+                        HorizontalDivider(color = MoneflectThemeTokens.extendedColors.divider)
+                        CountStepperRow(
+                            label = "Credit Cards",
+                            value = expectedCreditCards,
+                            minValue = 0,
+                            maxValue = 8,
+                            enabled = !isScanning,
+                            onValueChange = {
+                                expectedCreditCards = it
+                                onTargetCountsSelected(expectedBankAccounts, expectedCreditCards)
+                            },
+                        )
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(24.dp))
@@ -465,5 +510,51 @@ private fun formatGoogleSignInError(err: Throwable, fallback: String): String {
         "Google Sign-In is not configured in Firebase Authentication yet."
     } else {
         raw.ifBlank { fallback }
+    }
+}
+
+@Composable
+private fun CountStepperRow(
+    label: String,
+    value: Int,
+    minValue: Int,
+    maxValue: Int,
+    enabled: Boolean,
+    onValueChange: (Int) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedButton(
+                onClick = { if (value > minValue) onValueChange(value - 1) },
+                enabled = enabled && value > minValue,
+                shape = RoundedCornerShape(10.dp),
+            ) {
+                Text("-")
+            }
+            Text(
+                text = value.toString(),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            OutlinedButton(
+                onClick = { if (value < maxValue) onValueChange(value + 1) },
+                enabled = enabled && value < maxValue,
+                shape = RoundedCornerShape(10.dp),
+            ) {
+                Text("+")
+            }
+        }
     }
 }

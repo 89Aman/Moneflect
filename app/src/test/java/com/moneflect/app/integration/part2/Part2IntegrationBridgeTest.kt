@@ -431,6 +431,7 @@ class Part2IntegrationBridgeTest {
         assertTrue(accountDao.getById(saved!!.accountId) != null)
         assertEquals("cc_auto_4321", saved.creditCardId)
         assertEquals(null, saved.categoryId)
+        assertTrue(accountDao.getAllAccounts().none { it.maskedIdentifier == "4321" })
     }
 
     private fun createHarness(
@@ -566,6 +567,12 @@ class Part2IntegrationBridgeTest {
         override suspend fun insertSource(source: TransactionSourceEntity) { sources.add(source) }
         override suspend fun getSourcesForTransaction(transactionId: String): List<TransactionSourceEntity> =
             sources.filter { it.transactionId == transactionId }
+        override suspend fun getSourceByExternalId(sourceType: String, externalSourceId: String): TransactionSourceEntity? =
+            sources.firstOrNull { it.sourceType == sourceType && it.externalSourceId == externalSourceId }
+        override suspend fun getSourcesByBankReferenceId(bankReferenceId: String): List<TransactionSourceEntity> =
+            sources.filter { it.bankReferenceId.equals(bankReferenceId, ignoreCase = true) }
+        override suspend fun getAllExternalSourceIds(sourceType: String): List<String> =
+            sources.filter { it.sourceType == sourceType }.mapNotNull { it.externalSourceId }
     }
 
     private class InMemoryMerchantRuleDao : MerchantRuleDao {

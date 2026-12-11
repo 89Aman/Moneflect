@@ -111,8 +111,10 @@ class MainActivity : FragmentActivity() {
                     isHomeRefreshing = true
                     syncScope.launch {
                         try {
-                            container.part2Coordinator.runFullScanNow()
-                            container.part3Coordinator.refreshStatus()
+                            kotlinx.coroutines.withTimeoutOrNull(45_000L) {
+                                container.part2Coordinator.runFullScanNow()
+                                container.part3Coordinator.refreshStatus()
+                            }
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             throw e
                         } catch (t: Throwable) {
@@ -258,6 +260,20 @@ class MainActivity : FragmentActivity() {
                                         )
                                     }
                                 },
+                                onTargetCountsSelected = { bankCount, cardCount ->
+                                    scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                        settingsRepository.setString(
+                                            "expected_bank_accounts",
+                                            bankCount.toString(),
+                                            recordAudit = false,
+                                        )
+                                        settingsRepository.setString(
+                                            "expected_credit_cards",
+                                            cardCount.toString(),
+                                            recordAudit = false,
+                                        )
+                                    }
+                                },
                             )
                         }
 
@@ -317,6 +333,19 @@ class MainActivity : FragmentActivity() {
                                 },
                                 insightsContent = {
                                     InsightsScreen(viewModel = insightsViewModel)
+                                },
+                                assistantContent = {
+                                    val assistantAgent = remember(container) {
+                                        com.moneflect.app.ai.AssistantToolAgent(
+                                            transactionDao = container.database.transactionDao(),
+                                            creditCardDao = container.database.creditCardDao(),
+                                            categoryDao = container.database.categoryDao(),
+                                            merchantRuleDao = container.database.merchantRuleDao(),
+                                        )
+                                    }
+                                    com.moneflect.app.ui.screens.assistant.AssistantChatScreen(
+                                        agent = assistantAgent,
+                                    )
                                 },
                                 settingsContent = { currentTheme, onSelectTheme, currentIconKey, onIconSelect, onIconRestore, onBack ->
                                     SettingsScreen(

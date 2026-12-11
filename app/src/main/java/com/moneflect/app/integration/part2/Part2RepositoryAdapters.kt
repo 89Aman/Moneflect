@@ -134,12 +134,14 @@ internal class Part2TransactionRepositoryAdapter(
         }
 
         val allAccounts = accountDao.getAllAccounts()
+        val isCreditCardTx = transaction.type == TransactionType.CREDIT_CARD_PURCHASE ||
+            PhoneSmsScanner.isCreditCardMessage("${transaction.merchant} ${transaction.description.orEmpty()}")
         val suffix = transaction.maskedAccountSuffix
             ?.trim()
             ?.takeLast(4)
             ?.takeIf { it.isNotEmpty() }
 
-        if (suffix != null) {
+        if (suffix != null && !isCreditCardTx) {
             allAccounts.firstOrNull {
                 !it.isArchived && it.maskedIdentifier?.takeLast(4) == suffix
             }?.let { matched ->
@@ -162,8 +164,8 @@ internal class Part2TransactionRepositoryAdapter(
             transaction = transaction,
             allAccounts = allAccounts,
             suffix = null,
-            nickname = bankName ?: "Primary Bank",
-            bankOrProvider = bankName ?: "Auto-discovered",
+            nickname = if (isCreditCardTx) "Primary Bank" else (bankName ?: "Primary Bank"),
+            bankOrProvider = if (isCreditCardTx) "Auto-discovered" else (bankName ?: "Auto-discovered"),
         )
     }
 
@@ -381,13 +383,7 @@ internal class Part2TransactionSourceRepositoryAdapter(
         sourceMessageId: String,
     ): TransactionSource? {
         val expectedType = mapPart2SourceToPart1(sourceType)
-        for (tx in transactionDao.getAllActive()) {
-            val match = transactionDao.getSourcesForTransaction(tx.id).firstOrNull {
-                it.sourceType == expectedType && it.externalSourceId == sourceMessageId
-            }
-            if (match != null) return match.toPart2Model()
-        }
-        return null
+        return transactionDao.getSourceByExternalId(expectedType, sourceMessageId)?.toPart2Model()
     }
 
     override suspend fun findByTransactionId(transactionId: String): List<TransactionSource> =
@@ -396,13 +392,7 @@ internal class Part2TransactionSourceRepositoryAdapter(
     override suspend fun findByBankReferenceId(bankReferenceId: String): List<TransactionSource> {
         val normalized = bankReferenceId.trim()
         if (normalized.isEmpty()) return emptyList()
-        val matches = mutableListOf<TransactionSource>()
-        for (tx in transactionDao.getAllActive()) {
-            transactionDao.getSourcesForTransaction(tx.id)
-                .filter { it.bankReferenceId.equals(normalized, ignoreCase = true) }
-                .mapTo(matches) { it.toPart2Model() }
-        }
-        return matches
+        return transactionDao.getSourcesByBankReferenceId(normalized).map { it.toPart2Model() }
     }
 
     override suspend fun insert(source: TransactionSource) {

@@ -23,6 +23,8 @@ val releaseKeyAlias = localProperties.getProperty("MONEFLECT_RELEASE_KEY_ALIAS")
 val releaseKeyPassword = localProperties.getProperty("MONEFLECT_RELEASE_KEY_PASSWORD")
 val sentryDsn = providers.environmentVariable("SENTRY_DSN").orNull
     ?: localProperties.getProperty("SENTRY_DSN").orEmpty()
+val sentryAuthToken = providers.environmentVariable("SENTRY_AUTH_TOKEN").orNull
+    ?: localProperties.getProperty("SENTRY_AUTH_TOKEN")
 
 android {
     namespace = "com.moneflect.app"
@@ -33,8 +35,8 @@ android {
         applicationId = "com.moneflect.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 9
-        versionName = "0.2.1"
+        versionCode = 10
+        versionName = "0.2.2"
 
         buildConfigField("String", "SENTRY_DSN", "\"$sentryDsn\"")
 
@@ -93,10 +95,24 @@ room {
 
 sentry {
     org.set("novetra-labs")
-    projectName.set("moneflect")
-    authToken.set(providers.environmentVariable("SENTRY_AUTH_TOKEN").orNull)
+    projectName.set("moneflect-p2")
+    authToken.set(sentryAuthToken)
+    ignoredBuildTypes.set(setOf("debug"))
     includeProguardMapping.set(true)
     autoUploadProguardMapping.set(true)
+    includeSourceContext.set(true)
+    additionalSourceDirsForSourceContext.set(
+        setOf(
+            "../core/backup-crypto/src/main/kotlin",
+            "../feature/backup-cloud/src/main/kotlin",
+            "../feature/ota-update/src/main/kotlin",
+            "../feature/settings-backup/src/main/kotlin",
+            "../part2/contracts/src/main/kotlin",
+            "../part2/reconciliation/src/main/kotlin",
+            "../part2/connectors/src/main/kotlin",
+            "../part2/local-ai/src/main/kotlin",
+        ),
+    )
     autoInstallation {
         enabled.set(false)
     }

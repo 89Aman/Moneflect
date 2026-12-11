@@ -544,4 +544,10 @@ private class ReactiveFakeTransactionDao : TransactionDao {
     override suspend fun insertSource(source: TransactionSourceEntity) { sources.add(source) }
     override suspend fun getSourcesForTransaction(transactionId: String): List<TransactionSourceEntity> =
         sources.filter { it.transactionId == transactionId }
+    override suspend fun getSourceByExternalId(sourceType: String, externalSourceId: String): TransactionSourceEntity? =
+        sources.firstOrNull { it.sourceType == sourceType && it.externalSourceId == externalSourceId }
+    override suspend fun getSourcesByBankReferenceId(bankReferenceId: String): List<TransactionSourceEntity> =
+        sources.filter { it.bankReferenceId.equals(bankReferenceId, ignoreCase = true) }
+    override suspend fun getAllExternalSourceIds(sourceType: String): List<String> =
+        sources.filter { it.sourceType == sourceType }.mapNotNull { it.externalSourceId }
 }

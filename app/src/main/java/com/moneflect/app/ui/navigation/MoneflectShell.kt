@@ -6,8 +6,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +44,7 @@ fun MoneflectShell(
     activityContent: @Composable () -> Unit,
     accountsContent: @Composable () -> Unit,
     insightsContent: @Composable () -> Unit,
+    assistantContent: @Composable () -> Unit = {},
     settingsContent: @Composable (
         themeMode: ThemeMode,
         onSelectThemeMode: (ThemeMode) -> Unit,
@@ -63,6 +66,8 @@ fun MoneflectShell(
     }
     val selectedPrimary = currentPrimary ?: PrimaryDestination.valueOf(lastSelectedPrimaryName)
     val isSettingsRoute = currentRoute == MoneflectRoutes.SETTINGS
+    val isAssistantRoute = currentRoute == MoneflectRoutes.ASSISTANT
+    val isSubRoute = isSettingsRoute || isAssistantRoute
 
     val navigateToPrimary: (PrimaryDestination) -> Unit = remember(navController) {
         { destination ->
@@ -86,6 +91,14 @@ fun MoneflectShell(
         }
     }
 
+    val openAssistant: () -> Unit = remember(navController) {
+        {
+            navController.navigate(MoneflectRoutes.ASSISTANT) {
+                launchSingleTop = true
+            }
+        }
+    }
+
     val navigateBack: () -> Unit = remember(navController) {
         { navController.popBackStack() }
     }
@@ -97,13 +110,17 @@ fun MoneflectShell(
             TopAppBar(
                 title = {
                     Text(
-                        text = if (isSettingsRoute) "Settings" else selectedPrimary.label,
+                        text = when {
+                            isSettingsRoute -> "Settings"
+                            isAssistantRoute -> "AI Assistant"
+                            else -> selectedPrimary.label
+                        },
                         style = MaterialTheme.typography.headlineSmall,
                         color = MaterialTheme.colorScheme.onBackground,
                     )
                 },
                 navigationIcon = {
-                    if (isSettingsRoute) {
+                    if (isSubRoute) {
                         IconButton(onClick = navigateBack) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
@@ -114,7 +131,7 @@ fun MoneflectShell(
                     }
                 },
                 actions = {
-                    if (!isSettingsRoute) {
+                    if (!isSubRoute) {
                         IconButton(onClick = openSettings) {
                             Icon(
                                 imageVector = Icons.Outlined.Settings,
@@ -130,8 +147,22 @@ fun MoneflectShell(
                 ),
             )
         },
+        floatingActionButton = {
+            if (!isSubRoute) {
+                FloatingActionButton(
+                    onClick = openAssistant,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Chat,
+                        contentDescription = "AI Chat",
+                    )
+                }
+            }
+        },
         bottomBar = {
-            if (!isSettingsRoute) {
+            if (!isSubRoute) {
                 AnimatedPillBar(
                     destinations = PrimaryDestination.entries,
                     selectedDestination = selectedPrimary,
@@ -147,15 +178,53 @@ fun MoneflectShell(
             exitTransition = { ExitTransition.None },
             popEnterTransition = { EnterTransition.None },
             popExitTransition = { ExitTransition.None },
+            sizeTransform = { null },
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            composable(MoneflectRoutes.HOME) { homeContent(navigateToPrimary) }
-            composable(MoneflectRoutes.ACTIVITY) { activityContent() }
-            composable(MoneflectRoutes.ACCOUNTS) { accountsContent() }
-            composable(MoneflectRoutes.INSIGHTS) { insightsContent() }
-            composable(MoneflectRoutes.SETTINGS) {
+            composable(
+                route = MoneflectRoutes.HOME,
+                enterTransition = { EnterTransition.None },
+                exitTransition = { ExitTransition.None },
+                popEnterTransition = { EnterTransition.None },
+                popExitTransition = { ExitTransition.None },
+            ) { homeContent(navigateToPrimary) }
+            composable(
+                route = MoneflectRoutes.ACTIVITY,
+                enterTransition = { EnterTransition.None },
+                exitTransition = { ExitTransition.None },
+                popEnterTransition = { EnterTransition.None },
+                popExitTransition = { ExitTransition.None },
+            ) { activityContent() }
+            composable(
+                route = MoneflectRoutes.ACCOUNTS,
+                enterTransition = { EnterTransition.None },
+                exitTransition = { ExitTransition.None },
+                popEnterTransition = { EnterTransition.None },
+                popExitTransition = { ExitTransition.None },
+            ) { accountsContent() }
+            composable(
+                route = MoneflectRoutes.INSIGHTS,
+                enterTransition = { EnterTransition.None },
+                exitTransition = { ExitTransition.None },
+                popEnterTransition = { EnterTransition.None },
+                popExitTransition = { ExitTransition.None },
+            ) { insightsContent() }
+            composable(
+                route = MoneflectRoutes.ASSISTANT,
+                enterTransition = { EnterTransition.None },
+                exitTransition = { ExitTransition.None },
+                popEnterTransition = { EnterTransition.None },
+                popExitTransition = { ExitTransition.None },
+            ) { assistantContent() }
+            composable(
+                route = MoneflectRoutes.SETTINGS,
+                enterTransition = { EnterTransition.None },
+                exitTransition = { ExitTransition.None },
+                popEnterTransition = { EnterTransition.None },
+                popExitTransition = { ExitTransition.None },
+            ) {
                 settingsContent(
                     themeMode,
                     onThemeModeChange,

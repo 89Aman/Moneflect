@@ -24,6 +24,11 @@ class PhoneSmsScanner(
     private val eventProcessor: FinancialEventProcessor,
     private val clockMs: () -> Long = System::currentTimeMillis,
     private val maxMessages: Int = DEFAULT_MAX_MESSAGES,
+    private val knownSmsIdsProvider: suspend () -> Set<String> = { emptySet() },
+    private val lastScanEpochMsProvider: suspend () -> Long? = { null },
+    private val onScanCompletedEpochMs: suspend (Long) -> Unit = {},
+    private val targetCountsProvider: suspend () -> Pair<Int, Int>? = { null },
+    private val discoveredCountsProvider: suspend () -> Pair<Int, Int> = { 0 to 0 },
 ) {
     sealed interface ScanResult {
         data object PermissionMissing : ScanResult
@@ -37,7 +42,7 @@ class PhoneSmsScanner(
         ) : ScanResult
     }
 
-    suspend fun scanInbox(): ScanResult = withContext(Dispatchers.IO) {
+    suspend fun scanInbox(forceFullScan: Boolean = false): ScanResult = withContext(Dispatchers.IO) {
         val granted = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.READ_SMS,
@@ -46,6 +51,15 @@ class PhoneSmsScanner(
             return@withContext ScanResult.PermissionMissing
         }
 
+        val knownIds = runCatching { knownSmsIdsProvider() }.getOrDefault(emptySet())
+        val sinceMs = if (!forceFullScan) {
+            runCatching { lastScanEpochMsProvider() }.getOrNull()?.let { (it - 60_000L).coerceAtLeast(0L) }
+        } else {
+            null
+        }
+        val selection = if (sinceMs != null) "${Telephony.Sms.DATE} > ?" else null
+        val selectionArgs = if (sinceMs != null) arrayOf(sinceMs.toString()) else null
+
         val projection = arrayOf(
             Telephony.Sms._ID,
             Telephony.Sms.ADDRESS,
@@ -53,13 +67,16 @@ class PhoneSmsScanner(
             Telephony.Sms.DATE,
         )
 
+        var maxSeenDateMs = sinceMs ?: 0L
+        val targetCounts = runCatching { targetCountsProvider() }.getOrNull()
+
         val candidates = try {
             val list = mutableListOf<RawFinancialEvent>()
             context.contentResolver.query(
                 Telephony.Sms.Inbox.CONTENT_URI,
                 projection,
-                null,
-                null,
+                selection,
+                selectionArgs,
                 "${Telephony.Sms.DATE} DESC",
             )?.use { cursor ->
                 val idIdx = cursor.getColumnIndexOrThrow(Telephony.Sms._ID)
@@ -71,13 +88,22 @@ class PhoneSmsScanner(
                 while (cursor.moveToNext() && readCount < maxMessages) {
                     readCount++
                     val smsId = cursor.getString(idIdx)?.takeIf { it.isNotBlank() } ?: continue
+                    val dateMs = cursor.getLong(dateIdx).takeIf { it > 0L } ?: clockMs()
+                    if (dateMs > maxSeenDateMs) {
+                        maxSeenDateMs = dateMs
+                    }
+                    if (smsId in knownIds || "sms:$smsId" in knownIds) {
+                        continue
+                    }
                     val body = cursor.getString(bodyIdx)?.takeIf { it.isNotBlank() } ?: continue
+                    if (!looksLikeFinancialSms(body)) {
+                        continue
+                    }
                     if (SensitiveDataGuard.containsSensitiveAuthData(body)) {
                         continue
                     }
 
                     val address = cursor.getString(addressIdx)?.trim()?.takeIf { it.isNotBlank() } ?: "SMS"
-                    val dateMs = cursor.getLong(dateIdx).takeIf { it > 0L } ?: clockMs()
                     val metadata = buildMap {
                         put("channel", "sms_inbox")
                         put("sender", address)
@@ -112,7 +138,13 @@ class PhoneSmsScanner(
         var needsReviewCount = 0
         var discardedCount = 0
 
-        for (event in candidates) {
+        for ((index, event) in candidates.withIndex()) {
+            if (targetCounts != null && index >= 60 && index % 25 == 0) {
+                val (discoveredAccounts, discoveredCards) = runCatching { discoveredCountsProvider() }.getOrDefault(0 to 0)
+                if (discoveredAccounts >= targetCounts.first && discoveredCards >= targetCounts.second) {
+                    break
+                }
+            }
             try {
                 when (val outcome = eventProcessor.process(event)) {
                     is ProcessingOutcome.Accepted -> {
@@ -130,6 +162,10 @@ class PhoneSmsScanner(
             } catch (_: Throwable) {
                 discardedCount++
             }
+        }
+
+        if (maxSeenDateMs > 0L) {
+            runCatching { onScanCompletedEpochMs(maxSeenDateMs) }
         }
 
         ScanResult.Completed(
@@ -159,6 +195,14 @@ class PhoneSmsScanner(
             Regex("""(?:AMEXIN|AMEX)""", RegexOption.IGNORE_CASE) to "Amex",
             Regex("""(?:CITIIN|CITI)""", RegexOption.IGNORE_CASE) to "Citi",
             Regex("""(?:RBLBNK|RBL)""", RegexOption.IGNORE_CASE) to "RBL",
+            Regex("""(?:CANBNK|CANARA)""", RegexOption.IGNORE_CASE) to "Canara",
+            Regex("""(?:UBIN|UNIONB)""", RegexOption.IGNORE_CASE) to "Union Bank",
+            Regex("""(?:HSBCIN|HSBC)""", RegexOption.IGNORE_CASE) to "HSBC",
+            Regex("""(?:AUBANK|AUSFB)""", RegexOption.IGNORE_CASE) to "AU Bank",
+            Regex("""(?:ONECARD|FPLABS)""", RegexOption.IGNORE_CASE) to "OneCard",
+            Regex("""(?:SLICE|SLICEIT)""", RegexOption.IGNORE_CASE) to "Slice",
+            Regex("""(?:JUPITR|JUPITER)""", RegexOption.IGNORE_CASE) to "Jupiter",
+            Regex("""(?:FIMONY|FIBANK)""", RegexOption.IGNORE_CASE) to "Fi Money",
         )
 
         private val bankBodyRules: List<Pair<Regex, String>> = listOf(
@@ -176,7 +220,21 @@ class PhoneSmsScanner(
             Regex("""\b(?:AMEXIN|AMEX)\b""", RegexOption.IGNORE_CASE) to "Amex",
             Regex("""\b(?:CITIIN|CITI)\b""", RegexOption.IGNORE_CASE) to "Citi",
             Regex("""\b(?:RBLBNK|RBL)\b""", RegexOption.IGNORE_CASE) to "RBL",
+            Regex("""\b(?:CANBNK|CANARA\s+BANK)\b""", RegexOption.IGNORE_CASE) to "Canara",
+            Regex("""\b(?:UNION\s+BANK|UBIN)\b""", RegexOption.IGNORE_CASE) to "Union Bank",
+            Regex("""\bHSBC\b""", RegexOption.IGNORE_CASE) to "HSBC",
+            Regex("""\bAU\s+SMALL\s+FINANCE|AUBANK\b""", RegexOption.IGNORE_CASE) to "AU Bank",
+            Regex("""\bONECARD\b""", RegexOption.IGNORE_CASE) to "OneCard",
+            Regex("""\bSLICE\b""", RegexOption.IGNORE_CASE) to "Slice",
+            Regex("""\bJUPITER\b""", RegexOption.IGNORE_CASE) to "Jupiter",
         )
+
+        private val financialSignalRegex = Regex(
+            pattern = """(?i)\b(?:debited|credited|spent|paid|received|withdrawn|deposited|txn|upi|imps|neft|rtgs|avl\.?\s*bal|available\s+bal|a/c|acct|card|bill|statement|rs\.?|inr)\b|₹""",
+        )
+
+        fun looksLikeFinancialSms(body: String): Boolean =
+            body.length >= 15 && financialSignalRegex.containsMatchIn(body)
 
         private val availableBalanceRegex = Regex(
             pattern = """(?i)\b(?:avl\.?\s*bal(?:ance)?|available\s+bal(?:ance)?|clear\s+bal(?:ance)?|clr\.?\s*bal(?:ance)?|bal(?:ance)?\s+is)\b[\s:.\-]*(?:is\s+)?(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d{1,2})?)|\bbal(?:ance)?\s*[:\-]\s*(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)""",

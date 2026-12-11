@@ -136,12 +136,27 @@ class Part2Coordinator(
         clock = clock,
     )
 
+    @Volatile
+    private var cachedDescriptors: List<com.moneflect.part2.contracts.model.AccountDescriptor> = emptyList()
+
+    @Volatile
+    private var cachedDescriptorsAtMs: Long = 0L
+
     private val transferAndCardMatcher = TransferAndCardMatcher(
         accountsProvider = {
-            runBlocking {
-                val accounts = accountDao.getAllAccounts().filter { !it.isArchived }.map { it.toPart2Descriptor() }
-                val cards = creditCardDao.getAllCards().filter { !it.isArchived }.map { it.toPart2Descriptor() }
-                accounts + cards
+            val now = clockMs()
+            val cached = cachedDescriptors
+            if (cached.isNotEmpty() && now - cachedDescriptorsAtMs < 2_000L) {
+                cached
+            } else {
+                runBlocking {
+                    val accounts = accountDao.getAllAccounts().filter { !it.isArchived }.map { it.toPart2Descriptor() }
+                    val cards = creditCardDao.getAllCards().filter { !it.isArchived }.map { it.toPart2Descriptor() }
+                    (accounts + cards).also {
+                        cachedDescriptors = it
+                        cachedDescriptorsAtMs = now
+                    }
+                }
             }
         },
         transactionRepository = txRepo,
@@ -191,11 +206,39 @@ class Part2Coordinator(
         clock = clock,
     )
 
+    private val settingsRepoRef = settingsRepository
+
     private val phoneSmsScanner: PhoneSmsScanner? = appContext?.let {
         PhoneSmsScanner(
             context = it,
             eventProcessor = pipeline,
             clockMs = clockMs,
+            knownSmsIdsProvider = {
+                buildSet {
+                    addAll(transactionDao.getAllExternalSourceIds("NOTIFICATION"))
+                    addAll(transactionDao.getAllExternalSourceIds("SMS"))
+                }
+            },
+            lastScanEpochMsProvider = {
+                settingsRepoRef.getSetting("last_sms_scan_epoch_ms")?.toLongOrNull()
+            },
+            onScanCompletedEpochMs = { maxEpochMs ->
+                settingsRepoRef.setSetting(
+                    key = "last_sms_scan_epoch_ms",
+                    value = maxEpochMs.toString(),
+                    recordAudit = false,
+                )
+            },
+            targetCountsProvider = {
+                val banks = settingsRepoRef.getSetting("expected_bank_accounts")?.toIntOrNull()
+                val cards = settingsRepoRef.getSetting("expected_credit_cards")?.toIntOrNull()
+                if (banks != null && cards != null) banks to cards else null
+            },
+            discoveredCountsProvider = {
+                val banks = accountDao.getAllAccounts().count { !it.isArchived }
+                val cards = creditCardDao.getAllCards().count { !it.isArchived }
+                banks to cards
+            },
         )
     }
 
@@ -224,11 +267,12 @@ class Part2Coordinator(
         _allowedBankingPackages.value = sourceSettingsManager.getAllowedBankingApps()
     }
 
-    suspend fun runFullScanNow(): String = withContext(Dispatchers.IO) {
+    suspend fun runFullScanNow(forceFullScan: Boolean = false): String = withContext(Dispatchers.IO) {
+        cachedDescriptorsAtMs = 0L
         detectAndImportPersistentModelIfNeeded()
         refreshSources()
 
-        val smsSummary = when (val smsResult = phoneSmsScanner?.scanInbox()) {
+        val smsSummary = when (val smsResult = phoneSmsScanner?.scanInbox(forceFullScan = forceFullScan)) {
             PhoneSmsScanner.ScanResult.PermissionMissing ->
                 "Grant SMS permission to scan phone messages"
             is PhoneSmsScanner.ScanResult.Completed ->
