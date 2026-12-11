@@ -1,5 +1,6 @@
 package com.moneflect.part2.connectors
 
+import com.moneflect.part2.connectors.saf.PdfFlateTextExtractor
 import com.moneflect.part2.connectors.saf.SafDocumentHandle
 import com.moneflect.part2.connectors.saf.SafDocumentImporter
 import com.moneflect.part2.connectors.saf.SafImportKind
@@ -10,6 +11,8 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.util.zip.Deflater
 
 class SafDocumentImporterTest {
 
@@ -173,5 +176,94 @@ class SafDocumentImporterTest {
         assertThrows(IllegalArgumentException::class.java) {
             kotlinx.coroutines.runBlocking { importer.importCibilReport(handle) }
         }
+    }
+
+    @Test
+    fun `imports metadata-prefixed semicolon bank CSV with BOM and normalizes debit credit columns`() = runTest {
+        val csvContent = "\uFEFF" + """
+            HDFC BANK LTD - Account Statement
+            Account Holder: Test User
+            Account No: XXXXXX1234
+            From Date: 01/04/2026
+            To Date: 30/04/2026
+            **************************************************
+            Date;Narration;Chq./Ref.No.;Withdrawal Amt.;Deposit Amt.;Closing Balance
+            --------------------------------------------------
+            01/04/26;UPI-ZOMATO ORDER;UTR55001122;349.00;;14651.00
+            02/04/26;NEFT-SALARY CREDIT;NEFT887766;;95000.00;109651.00
+            Total;;;;;
+        """.trimIndent()
+
+        val processor = RecordingEventProcessor()
+        val importer = SafDocumentImporter(
+            documentOpener = { ByteArrayInputStream(csvContent.toByteArray(Charsets.UTF_8)) },
+            eventProcessor = processor,
+            clock = MutableClock(1_744_402_000_000L),
+        )
+
+        val handle = SafDocumentHandle(
+            uri = "content://com.android.providers.downloads.documents/document/201",
+            displayName = "hdfc_statement.csv",
+            mimeType = "text/csv",
+            importKind = SafImportKind.BANK_STATEMENT_CSV,
+        )
+
+        val result = importer.importStatement(handle)
+
+        assertEquals(2, result.totalRecordsRead)
+        assertEquals(2, result.acceptedCount)
+        assertEquals(2, processor.receivedEvents.size)
+        assertTrue(processor.receivedEvents[0].rawText.contains("debited Rs. 349.00"))
+        assertTrue(processor.receivedEvents[0].rawText.contains("Narration: UPI-ZOMATO ORDER"))
+        assertTrue(processor.receivedEvents[1].rawText.contains("credited Rs. 95000.00"))
+    }
+
+    @Test
+    fun `extracts FlateDecode PDF stream text with Tj and TJ operators and escaped parens`() = runTest {
+        val contentStream = """
+            BT
+            /F1 10 Tf
+            (05-04-2026 UPI \(SWIGGY\) Ref 112233 Rs. 420.00 DR\n) Tj
+            [(06-04-2026 ) -120 (NEFT/SALARY ) (INR 85,000.00 CR)] TJ
+            ET
+        """.trimIndent().toByteArray(Charsets.ISO_8859_1)
+
+        val deflater = Deflater()
+        deflater.setInput(contentStream)
+        deflater.finish()
+        val compressedOut = ByteArrayOutputStream()
+        val buf = ByteArray(1024)
+        while (!deflater.finished()) {
+            val count = deflater.deflate(buf)
+            compressedOut.write(buf, 0, count)
+        }
+        deflater.end()
+
+        val pdfBytes = ByteArrayOutputStream().apply {
+            write("%PDF-1.4\n1 0 obj\n<< /Length ${compressedOut.size()} /Filter /FlateDecode >>\nstream\n".toByteArray(Charsets.ISO_8859_1))
+            write(compressedOut.toByteArray())
+            write("\nendstream\nendobj\n%%EOF".toByteArray(Charsets.ISO_8859_1))
+        }.toByteArray()
+
+        val extracted = PdfFlateTextExtractor.extractText(ByteArrayInputStream(pdfBytes))
+        assertTrue(extracted.contains("05-04-2026 UPI (SWIGGY) Ref 112233 Rs. 420.00 DR"))
+        assertTrue(extracted.contains("06-04-2026 NEFT/SALARY INR 85,000.00 CR"))
+
+        val processor = RecordingEventProcessor()
+        val importer = SafDocumentImporter(
+            documentOpener = { ByteArrayInputStream(pdfBytes) },
+            eventProcessor = processor,
+            clock = MutableClock(1_744_403_000_000L),
+        )
+        val handle = SafDocumentHandle(
+            uri = "content://com.android.providers.downloads.documents/document/202",
+            displayName = "bank_flate.pdf",
+            mimeType = "application/pdf",
+            importKind = SafImportKind.BANK_STATEMENT_PDF,
+        )
+
+        val result = importer.importStatement(handle)
+        assertEquals(2, result.totalRecordsRead)
+        assertEquals(2, result.acceptedCount)
     }
 }

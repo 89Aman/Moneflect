@@ -17,6 +17,7 @@ import com.moneflect.backup.cloud.CloudAuthProvider
 import com.moneflect.backup.cloud.CloudBackupOrchestrator
 import com.moneflect.backup.cloud.CloudBackupResult
 import com.moneflect.backup.cloud.CloudBlobStorage
+import com.moneflect.backup.cloud.CloudDataDeletionManager
 import com.moneflect.backup.cloud.CloudRestoreOrchestrator
 import com.moneflect.backup.cloud.FirebaseBackupManifestStore
 import com.moneflect.backup.cloud.FirebaseCloudAuthProvider
@@ -35,11 +36,13 @@ import com.moneflect.backup.crypto.WrappedKey
 import com.moneflect.backup.crypto.wipe
 import com.moneflect.ota.ApkInstallLaunchResult
 import com.moneflect.ota.ApkInstaller
+import com.moneflect.ota.Ed25519SignatureVerifier
 import com.moneflect.ota.HttpsJsonManifestSource
 import com.moneflect.ota.OtaManifestSource
 import com.moneflect.ota.OtaReleaseManifest
 import com.moneflect.ota.OtaUpgradeManager
 import com.moneflect.ota.OtaUpgradeState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
@@ -107,6 +110,16 @@ class Part3Coordinator(
             integrityChecker = integrityChecker,
             keyManager = keyManager,
         ),
+        crashReporter = crashReporter,
+    )
+
+    private val deletionManager = CloudDataDeletionManager(
+        authProvider = authProvider,
+        blobStorage = blobStorage,
+        manifestStore = manifestStore,
+        deviceKeyStore = deviceKeyStore,
+        localBackupDirProvider = { workingDir },
+        onClearLocalData = { backupManifestDao.deleteAll() },
         crashReporter = crashReporter,
     )
 
@@ -367,6 +380,34 @@ class Part3Coordinator(
         return result
     }
 
+    suspend fun deleteAllCloudBackups(): Result<Unit> {
+        _status.update { it.copy(isBusy = true, statusMessage = null, errorMessage = null) }
+        return try {
+            val report = withContext(ioDispatcher) {
+                deletionManager.deleteAllLocalAndCloudData()
+            }
+            refreshStatus()
+            _status.update {
+                it.copy(
+                    isBusy = false,
+                    statusMessage = "Deleted ${report.deletedManifestIds.size} cloud backup(s) and local backup metadata.",
+                )
+            }
+            Result.success(Unit)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            crashReporter.recordNonFatal(t, "Cloud backup deletion failed")
+            _status.update {
+                it.copy(
+                    isBusy = false,
+                    errorMessage = t.message ?: "Failed to delete cloud backups.",
+                )
+            }
+            Result.failure(t)
+        }
+    }
+
     suspend fun disconnectCloudAccount(): Result<Unit> {
         val res = authProvider.disconnectAndRevoke()
         if (res.isSuccess) {
@@ -401,6 +442,7 @@ class Part3Coordinator(
     companion object {
         const val DEFAULT_OTA_MANIFEST_URL =
             "https://raw.githubusercontent.com/89Aman/Moneflect/main/ota/latest.json"
+        const val OTA_PUBLIC_KEY_BASE64 = "AKrzgqfJDb2Cxm/ilGonYNzGACF2bKCp7htV17P7W5o="
 
         fun create(
             context: Context,
@@ -427,6 +469,8 @@ class Part3Coordinator(
                 otaCacheDir = otaCacheDir,
                 currentVersionCode = currentVersionCode,
                 currentSdkInt = Build.VERSION.SDK_INT,
+                signatureVerifier = Ed25519SignatureVerifier(OTA_PUBLIC_KEY_BASE64),
+                requireSignature = true,
             )
             return Part3Coordinator(
                 backupManifestDao = backupManifestDao,

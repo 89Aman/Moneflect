@@ -295,6 +295,11 @@ private class FakeBackupManifestDao : BackupManifestDao {
         val existing = map[id] ?: return
         upsert(existing.copy(verificationState = state, verifiedAt = verifiedAt))
     }
+
+    override suspend fun deleteAll() {
+        map.clear()
+        flow.value = emptyList()
+    }
 }
 
 private class FakeCloudAuthProvider(private var user: CloudUser?) : CloudAuthProvider {

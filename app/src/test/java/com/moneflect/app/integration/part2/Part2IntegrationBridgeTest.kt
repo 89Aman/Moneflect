@@ -33,7 +33,10 @@ import com.moneflect.part2.connectors.saf.SafDocumentHandle
 import com.moneflect.part2.connectors.saf.SafDocumentOpener
 import com.moneflect.part2.connectors.saf.SafImportKind
 import com.moneflect.part2.connectors.settings.SyncNowResult
+import com.moneflect.part2.contracts.model.NormalizedTransaction
 import com.moneflect.part2.contracts.model.SourceType
+import com.moneflect.part2.contracts.model.TransactionDirection
+import com.moneflect.part2.contracts.model.TransactionType
 import com.moneflect.part2.contracts.service.ProcessingOutcome
 import com.moneflect.part2.localai.download.ArtifactDownloader
 import com.moneflect.part2.localai.download.NetworkPolicyChecker
@@ -221,8 +224,9 @@ class Part2IntegrationBridgeTest {
         assertEquals(Part2Coordinator.GMAIL_NOT_CONNECTED_MESSAGE, harness.coordinator.lastSyncMessage.value)
 
         harness.coordinator.clearSyncMessage()
-        harness.coordinator.runFullScanNow()
-        assertEquals(Part2Coordinator.GMAIL_NOT_CONNECTED_MESSAGE, harness.coordinator.lastSyncMessage.value)
+        val scanSummary = harness.coordinator.runFullScanNow()
+        assertEquals("Full phone scan complete.", scanSummary)
+        assertEquals("Full phone scan complete.", harness.coordinator.lastSyncMessage.value)
     }
 
     @Test
@@ -251,6 +255,133 @@ class Part2IntegrationBridgeTest {
         )
         assertNull(cibilResult)
         assertEquals(Part2Coordinator.PDF_UNREADABLE_MESSAGE, harness.coordinator.lastSyncMessage.value)
+    }
+
+    @Test
+    fun bankNamedAccountAutoDiscoveryAndBalanceUpdatesOnSpentAndReceived() = runTest {
+        val harness = createHarness()
+        harness.coordinator.setSourceEnabled(SourceType.NOTIFICATION, enabled = true)
+        harness.coordinator.setAllowedBankingApps(setOf(KnownBankingApps.HDFC_BANK))
+
+        val spentResult = harness.coordinator.onNotificationPosted(
+            IncomingNotification(
+                notificationId = "notif-spent-1",
+                packageName = KnownBankingApps.HDFC_BANK,
+                title = "HDFC Bank",
+                text = "Rs.500.00 debited from HDFC Bank A/c XX9876. Ref UTR111222333",
+                postedAtEpochMillis = fixedNow,
+            ),
+        )
+        assertTrue(spentResult is NotificationProcessResult.Processed)
+
+        val accountsAfterSpent = harness.accountDao.getAllAccounts()
+        assertEquals(1, accountsAfterSpent.size)
+        val discovered = accountsAfterSpent.first()
+        assertEquals("9876", discovered.maskedIdentifier)
+        assertEquals("HDFC ••9876", discovered.nickname)
+        assertEquals("HDFC", discovered.bankOrProvider)
+        assertEquals(-50_000L, discovered.calculatedBalanceMinor)
+
+        val receivedResult = harness.coordinator.onNotificationPosted(
+            IncomingNotification(
+                notificationId = "notif-recv-1",
+                packageName = KnownBankingApps.HDFC_BANK,
+                title = "HDFC Bank",
+                text = "Rs.1,200.00 credited to HDFC Bank A/c XX9876. Ref UTR444555666",
+                postedAtEpochMillis = fixedNow + 60_000L,
+            ),
+        )
+        assertTrue(receivedResult is NotificationProcessResult.Processed)
+
+        val accountsAfterRecv = harness.accountDao.getAllAccounts()
+        assertEquals(1, accountsAfterRecv.size)
+        assertEquals(70_000L, accountsAfterRecv.first().calculatedBalanceMinor)
+    }
+
+    @Test
+    fun creditCardAutoDiscoveryAndAvailableBalanceConfirmationWorkInRepositoryAdapter() = runTest {
+        val accountDao = InMemoryAccountDao()
+        val cardDao = InMemoryCreditCardDao()
+        val transactionDao = InMemoryTransactionDao()
+        val adapter = Part2TransactionRepositoryAdapter(
+            transactionDao = transactionDao,
+            accountDao = accountDao,
+            creditCardDao = cardDao,
+        )
+
+        adapter.upsert(
+            NormalizedTransaction(
+                id = "tx-generic-1",
+                amountMinor = 10_000L,
+                direction = TransactionDirection.DEBIT,
+                type = TransactionType.EXPENSE,
+                merchant = "Local Store",
+                maskedAccountSuffix = "1234",
+                occurredAtEpochMillis = fixedNow,
+                primarySourceType = SourceType.NOTIFICATION,
+                createdAtEpochMillis = fixedNow,
+                updatedAtEpochMillis = fixedNow,
+            ),
+        )
+        assertEquals("Bank ••1234", accountDao.getAllAccounts().first().nickname)
+
+        adapter.upsert(
+            NormalizedTransaction(
+                id = "tx-bank-named-2",
+                amountMinor = 25_000L,
+                direction = TransactionDirection.CREDIT,
+                type = TransactionType.INCOME,
+                merchant = "Axis Refund",
+                description = "Avl Bal: Rs. 1,500.50",
+                maskedAccountSuffix = "1234",
+                occurredAtEpochMillis = fixedNow + 1_000L,
+                primarySourceType = SourceType.NOTIFICATION,
+                createdAtEpochMillis = fixedNow + 1_000L,
+                updatedAtEpochMillis = fixedNow + 1_000L,
+            ),
+        )
+        val upgradedAccount = accountDao.getAllAccounts().first()
+        assertEquals("Axis ••1234", upgradedAccount.nickname)
+        assertEquals("Axis", upgradedAccount.bankOrProvider)
+        assertEquals(15_000L, upgradedAccount.calculatedBalanceMinor)
+        assertEquals(150_050L, upgradedAccount.confirmedBalanceMinor)
+        assertEquals(fixedNow + 1_000L, upgradedAccount.lastSyncedAt)
+
+        adapter.upsert(
+            NormalizedTransaction(
+                id = "tx-cc-purchase-1",
+                amountMinor = 40_000L,
+                direction = TransactionDirection.DEBIT,
+                type = TransactionType.CREDIT_CARD_PURCHASE,
+                merchant = "Amazon",
+                description = "HDFC Credit Card purchase",
+                maskedAccountSuffix = "4321",
+                occurredAtEpochMillis = fixedNow + 2_000L,
+                primarySourceType = SourceType.NOTIFICATION,
+                createdAtEpochMillis = fixedNow + 2_000L,
+                updatedAtEpochMillis = fixedNow + 2_000L,
+            ),
+        )
+        val cardAfterPurchase = cardDao.getAllCards().first()
+        assertEquals("HDFC ••4321", cardAfterPurchase.nickname)
+        assertEquals(40_000L, cardAfterPurchase.currentOutstandingMinor)
+
+        adapter.upsert(
+            NormalizedTransaction(
+                id = "tx-cc-repay-1",
+                amountMinor = 15_000L,
+                direction = TransactionDirection.CREDIT,
+                type = TransactionType.CREDIT_CARD_REPAYMENT,
+                merchant = "HDFC Card Payment",
+                description = "HDFC Credit Card payment",
+                maskedAccountSuffix = "4321",
+                occurredAtEpochMillis = fixedNow + 3_000L,
+                primarySourceType = SourceType.NOTIFICATION,
+                createdAtEpochMillis = fixedNow + 3_000L,
+                updatedAtEpochMillis = fixedNow + 3_000L,
+            ),
+        )
+        assertEquals(25_000L, cardDao.getAllCards().first().currentOutstandingMinor)
     }
 
     private fun createHarness(

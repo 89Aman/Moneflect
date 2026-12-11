@@ -23,6 +23,7 @@ import com.moneflect.part2.connectors.notifications.IncomingNotification
 import com.moneflect.part2.connectors.notifications.KnownBankingApps
 import com.moneflect.part2.connectors.notifications.NotificationProcessResult
 import com.moneflect.part2.connectors.saf.CibilImportResult
+import com.moneflect.part2.connectors.saf.PdfFlateTextExtractor
 import com.moneflect.part2.connectors.saf.SafDocumentHandle
 import com.moneflect.part2.connectors.saf.SafDocumentImporter
 import com.moneflect.part2.connectors.saf.SafDocumentOpener
@@ -92,7 +93,7 @@ class Part2Coordinator(
     private val documentOpener: SafDocumentOpener,
     networkPolicyChecker: NetworkPolicyChecker,
     private val artifactDownloader: ArtifactDownloader,
-    gmailApiClient: GmailApiClient? = null,
+    private val gmailApiClient: GmailApiClient? = null,
     liteRtLmRuntime: LiteRtLmRuntime = UnconfiguredLiteRtLmRuntime(),
     memoryMonitor: MemoryMonitor = DefaultMemoryMonitor(),
     private val clockMs: () -> Long = System::currentTimeMillis,
@@ -102,7 +103,7 @@ class Part2Coordinator(
 
     private val clock = ClockProvider { clockMs() }
 
-    private val txRepo = Part2TransactionRepositoryAdapter(transactionDao, accountDao)
+    private val txRepo = Part2TransactionRepositoryAdapter(transactionDao, accountDao, creditCardDao)
     private val sourceRepo = Part2TransactionSourceRepositoryAdapter(transactionDao)
     private val ruleRepo = Part2MerchantRuleRepositoryAdapter(merchantRuleDao)
     private val categoryRepo = Part2CategoryRepositoryAdapter(categoryDao, clockMs)
@@ -184,10 +185,19 @@ class Part2Coordinator(
     val safImporter: SafDocumentImporter = SafDocumentImporter(
         documentOpener = documentOpener,
         eventProcessor = pipeline,
+        pdfTextExtractor = PdfFlateTextExtractor,
         sourceSyncStateRepository = syncStateRepo,
         auditEventRepository = auditRepo,
         clock = clock,
     )
+
+    private val phoneSmsScanner: PhoneSmsScanner? = appContext?.let {
+        PhoneSmsScanner(
+            context = it,
+            eventProcessor = pipeline,
+            clockMs = clockMs,
+        )
+    }
 
     private val _sourceSnapshots = MutableStateFlow<List<SourceSettingsSnapshot>>(emptyList())
     val sourceSnapshots: StateFlow<List<SourceSettingsSnapshot>> = _sourceSnapshots.asStateFlow()
@@ -202,23 +212,52 @@ class Part2Coordinator(
     val aiEnabled: StateFlow<Boolean> = modelArtifactManager.aiEnabled
     val aiWifiOnly: StateFlow<Boolean> = modelArtifactManager.wifiOnlyEnabled
 
+    fun setGmailAccessToken(token: String?) {
+        (gmailApiClient as? GmailRestApiClient)?.accessToken = token?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    fun hasGmailAccessToken(): Boolean =
+        !(gmailApiClient as? GmailRestApiClient)?.accessToken.isNullOrBlank()
+
     suspend fun refreshSources() {
         _sourceSnapshots.value = sourceSettingsManager.getAllSourceStatuses()
         _allowedBankingPackages.value = sourceSettingsManager.getAllowedBankingApps()
     }
 
-    suspend fun runFullScanNow() {
+    suspend fun runFullScanNow(): String {
         detectAndImportPersistentModelIfNeeded()
         refreshSources()
-        if (_sourceSnapshots.value.any { it.sourceType == SourceType.GMAIL && it.isEnabled }) {
-            syncNow(SourceType.GMAIL)
+
+        val smsSummary = when (val smsResult = phoneSmsScanner?.scanInbox()) {
+            PhoneSmsScanner.ScanResult.PermissionMissing ->
+                "Grant SMS permission to scan phone messages"
+            is PhoneSmsScanner.ScanResult.Completed ->
+                "Scanned ${smsResult.scannedCount} phone messages: ${smsResult.addedCount} transactions added"
+            null ->
+                "Full phone scan complete."
         }
-        refreshSources()
-        _lastSyncMessage.value = if (isUsingNoOpGmail) {
-            GMAIL_NOT_CONNECTED_MESSAGE
+
+        val gmailSummary = if (hasGmailAccessToken()) {
+            when (val gmailResult = syncNow(SourceType.GMAIL)) {
+                is SyncNowResult.GmailSynced ->
+                    gmailResult.result.skippedReason
+                        ?: "Gmail synced: ${gmailResult.result.acceptedCount} added (${gmailResult.result.mergedCount} merged)"
+                is SyncNowResult.Skipped -> gmailResult.reason
+                else -> null
+            }
         } else {
-            "Full phone scan complete."
+            null
         }
+
+        val summary = if (!gmailSummary.isNullOrBlank()) {
+            "$smsSummary; $gmailSummary"
+        } else {
+            smsSummary
+        }
+
+        refreshSources()
+        _lastSyncMessage.value = summary
+        return summary
     }
 
     suspend fun setSourceEnabled(
@@ -252,7 +291,9 @@ class Part2Coordinator(
         sourceType: SourceType,
         dateRange: DateRange? = null,
     ): SyncNowResult {
-        if (sourceType == SourceType.GMAIL && isUsingNoOpGmail) {
+        val gmailNotConnected = isUsingNoOpGmail ||
+            (gmailApiClient is GmailRestApiClient && !hasGmailAccessToken())
+        if (sourceType == SourceType.GMAIL && gmailNotConnected) {
             _lastSyncMessage.value = GMAIL_NOT_CONNECTED_MESSAGE
             refreshSources()
             return SyncNowResult.Skipped(
@@ -500,6 +541,7 @@ class Part2Coordinator(
         ): Part2Coordinator {
             val appContext = context.applicationContext
             val modelsDir = appContext.filesDir.toPath().resolve("local-ai-models")
+            val memoryMonitor = DefaultMemoryMonitor()
             val coordinator = Part2Coordinator(
                 accountDao = database.accountDao(),
                 creditCardDao = database.creditCardDao(),
@@ -516,7 +558,9 @@ class Part2Coordinator(
                 },
                 networkPolicyChecker = AndroidNetworkPolicyChecker(appContext),
                 artifactDownloader = HttpArtifactDownloader(),
-                gmailApiClient = NoOpGmailApiClient(),
+                gmailApiClient = GmailRestApiClient(),
+                liteRtLmRuntime = AndroidLiteRtLmRuntime(memoryMonitor = memoryMonitor),
+                memoryMonitor = memoryMonitor,
                 appContext = appContext,
             )
             Part2BridgeRegistry.coordinator = coordinator

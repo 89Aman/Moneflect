@@ -55,14 +55,15 @@ class MoneflectApp : Application() {
     private fun initFirebase() {
         runCatching {
             val app = FirebaseApp.initializeApp(this) ?: return
-            if (BuildConfig.DEBUG) {
-                val factoryClass = Class.forName(
-                    "com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory"
-                )
-                val factory = factoryClass.getMethod("getInstance").invoke(null) as AppCheckProviderFactory
-                FirebaseAppCheck.getInstance(app)
-                    .installAppCheckProviderFactory(factory)
+            val factoryClassName = if (BuildConfig.DEBUG) {
+                "com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory"
+            } else {
+                "com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory"
             }
+            val factoryClass = Class.forName(factoryClassName)
+            val factory = factoryClass.getMethod("getInstance").invoke(null) as AppCheckProviderFactory
+            FirebaseAppCheck.getInstance(app)
+                .installAppCheckProviderFactory(factory)
         }
     }
 }

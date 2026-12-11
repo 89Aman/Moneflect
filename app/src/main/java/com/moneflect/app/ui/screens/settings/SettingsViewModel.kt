@@ -282,6 +282,21 @@ class SettingsViewModel(
         localSyncMessage.value = message
     }
 
+    fun hasGmailAccessToken(): Boolean = part2Coordinator?.hasGmailAccessToken() == true
+
+    fun connectGmailWithToken(token: String) {
+        val coordinator = part2Coordinator ?: return
+        coordinator.setGmailAccessToken(token)
+        viewModelScope.launch {
+            coordinator.setSourceEnabled(
+                sourceType = SourceType.GMAIL,
+                enabled = true,
+                permissionStatus = PermissionStatus.GRANTED,
+            )
+            syncDataSource(SourceType.GMAIL)
+        }
+    }
+
     fun syncDataSource(sourceType: SourceType) {
         val coordinator = part2Coordinator ?: return
         if (isSyncingSources.value) return
@@ -436,15 +451,34 @@ class SettingsViewModel(
         }
     }
 
-    fun restoreLatestCloudBackup(recoverySecret: String? = null) {
+    fun restoreLatestCloudBackup(
+        recoverySecret: String? = null,
+        backupId: String? = null,
+    ) {
         val coordinator = part3Coordinator ?: return
         val secretChars = recoverySecret?.takeIf { it.isNotBlank() }?.toCharArray()
         viewModelScope.launch {
             try {
-                coordinator.restoreLatestBackup(recoverySecret = secretChars)
+                coordinator.restoreLatestBackup(
+                    recoverySecret = secretChars,
+                    backupId = backupId,
+                )
             } finally {
                 secretChars?.fill('\u0000')
             }
+        }
+    }
+
+    fun deleteAllCloudBackups() {
+        val coordinator = part3Coordinator ?: return
+        viewModelScope.launch {
+            coordinator.deleteAllCloudBackups()
+        }
+    }
+
+    fun clearLocalData(onClear: suspend () -> Unit) {
+        viewModelScope.launch(ioDispatcher) {
+            onClear()
         }
     }
 

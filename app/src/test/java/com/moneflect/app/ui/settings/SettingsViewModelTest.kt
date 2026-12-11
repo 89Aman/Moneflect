@@ -362,6 +362,7 @@ private class SettingsTestBackupManifestDao : BackupManifestDao {
     override fun observeAll(): Flow<List<BackupManifestEntity>> = items
     override suspend fun getLatestVerified(): BackupManifestEntity? = null
     override suspend fun updateVerificationState(id: String, state: String, verifiedAt: Long) {}
+    override suspend fun deleteAll() { items.value = emptyList() }
 }
 
 private class SettingsTestAuthProvider : CloudAuthProvider {

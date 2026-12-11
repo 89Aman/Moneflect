@@ -1,8 +1,13 @@
 package com.moneflect.app
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Bundle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,12 +56,15 @@ import com.moneflect.app.ui.screens.home.HomeScreen
 import com.moneflect.app.ui.screens.home.HomeViewModel
 import com.moneflect.app.ui.screens.insights.InsightsScreen
 import com.moneflect.app.ui.screens.insights.InsightsViewModel
+import com.moneflect.app.ui.screens.onboarding.OnboardingSignInScreen
 import com.moneflect.app.ui.screens.settings.SettingsScreen
 import com.moneflect.app.ui.screens.settings.SettingsViewModel
 import com.moneflect.app.ui.theme.MoneflectTheme
 import com.moneflect.app.ui.theme.MoneflectThemeTokens
 import com.moneflect.app.ui.theme.ThemeMode
+import com.moneflect.part2.contracts.model.PermissionStatus
 import com.moneflect.part2.contracts.model.SourceType
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 class MainActivity : FragmentActivity() {
@@ -89,10 +97,33 @@ class MainActivity : FragmentActivity() {
                 )
             val privacyScreenEnabled by settingsRepository.observePrivacyScreenEnabled()
                 .collectAsStateWithLifecycle(initialValue = true)
+            val onboardingCompleted by remember(settingsRepository) {
+                settingsRepository.observeString("onboarding_completed", "false")
+                    .map { it == "true" }
+            }.collectAsStateWithLifecycle(initialValue = null)
             val lockState by lockManager.state.collectAsStateWithLifecycle()
             val scope = rememberCoroutineScope()
+            var isOnboardingScanning by remember { mutableStateOf(false) }
             var isHomeRefreshing by remember { mutableStateOf(false) }
             val syncScope = rememberCoroutineScope()
+            val runHomeFullScan: () -> Unit = {
+                if (!isHomeRefreshing) {
+                    isHomeRefreshing = true
+                    syncScope.launch {
+                        try {
+                            container.part2Coordinator.runFullScanNow()
+                            container.part3Coordinator.refreshStatus()
+                        } finally {
+                            isHomeRefreshing = false
+                        }
+                    }
+                }
+            }
+            val homeSmsPermissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestPermission(),
+            ) { _ ->
+                runHomeFullScan()
+            }
 
             LaunchedEffect(lockEnabledSetting) {
                 lockManager.setLockEnabled(lockEnabledSetting)
@@ -159,76 +190,144 @@ class MainActivity : FragmentActivity() {
 
             MoneflectTheme(themeMode = themeMode) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    MoneflectShell(
-                        themeMode = themeMode,
-                        onThemeModeChange = { nextMode ->
-                            scope.launch {
-                                themePreferences.setThemeMode(nextMode)
-                                settingsRepository.setThemeMode(nextMode.name)
-                            }
-                        },
-                        selectedIconKey = selectedIconKey,
-                        onSelectIcon = { iconKey ->
-                            scope.launch {
-                                appIconManager.selectIcon(iconKey)
-                            }
-                        },
-                        onRestoreDefaultIcon = {
-                            scope.launch {
-                                appIconManager.restoreDefault()
-                            }
-                        },
-                        homeContent = { navigateToPrimary ->
-                            HomeScreen(
-                                viewModel = homeViewModel,
-                                onNavigateToActivity = {
-                                    navigateToPrimary(PrimaryDestination.ACTIVITY)
+                    when (onboardingCompleted) {
+                        null -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(MaterialTheme.colorScheme.background),
+                            )
+                        }
+
+                        false -> {
+                            OnboardingSignInScreen(
+                                isScanning = isOnboardingScanning,
+                                onGmailTokenReceived = { token ->
+                                    scope.launch {
+                                        container.part2Coordinator.setGmailAccessToken(token)
+                                        container.part2Coordinator.setSourceEnabled(
+                                            sourceType = SourceType.GMAIL,
+                                            enabled = true,
+                                            permissionStatus = PermissionStatus.GRANTED,
+                                        )
+                                    }
                                 },
-                                onNavigateToAccounts = {
-                                    navigateToPrimary(PrimaryDestination.ACCOUNTS)
+                                onGoogleIdTokenReceived = { idToken ->
+                                    scope.launch {
+                                        if (!idToken.isNullOrBlank()) {
+                                            container.part3Coordinator.signInWithGoogleIdToken(idToken)
+                                        } else {
+                                            container.part3Coordinator.refreshStatus()
+                                        }
+                                    }
                                 },
-                                onNavigateToInsights = {
-                                    navigateToPrimary(PrimaryDestination.INSIGHTS)
-                                },
-                                isRefreshing = isHomeRefreshing,
-                                onRefresh = {
-                                    if (!isHomeRefreshing) {
-                                        isHomeRefreshing = true
+                                onAllowAllAndScanNow = {
+                                    if (!isOnboardingScanning) {
+                                        isOnboardingScanning = true
                                         syncScope.launch {
                                             try {
-                                                container.part2Coordinator.detectAndImportPersistentModelIfNeeded()
-                                                container.part2Coordinator.syncNow(SourceType.GMAIL)
-                                                container.part2Coordinator.refreshSources()
+                                                container.part2Coordinator.runFullScanNow()
                                                 container.part3Coordinator.refreshStatus()
                                             } finally {
-                                                isHomeRefreshing = false
+                                                settingsRepository.setString(
+                                                    "onboarding_completed",
+                                                    "true",
+                                                    recordAudit = false,
+                                                )
+                                                isOnboardingScanning = false
                                             }
                                         }
                                     }
                                 },
+                                onContinueOffline = {
+                                    scope.launch {
+                                        settingsRepository.setString(
+                                            "onboarding_completed",
+                                            "true",
+                                            recordAudit = false,
+                                        )
+                                    }
+                                },
                             )
-                        },
-                        activityContent = {
-                            ActivityScreen(viewModel = activityViewModel)
-                        },
-                        accountsContent = {
-                            AccountsScreen(viewModel = accountsViewModel)
-                        },
-                        insightsContent = {
-                            InsightsScreen(viewModel = insightsViewModel)
-                        },
-                        settingsContent = { currentTheme, onSelectTheme, currentIconKey, onIconSelect, onIconRestore, onBack ->
-                            SettingsScreen(
-                                viewModel = settingsViewModel,
-                                themeMode = currentTheme,
-                                onSelectThemeMode = onSelectTheme,
-                                selectedIconKey = currentIconKey,
-                                onSelectIcon = onIconSelect,
-                                onRestoreDefaultIcon = onIconRestore,
-                                onBack = onBack,
+                        }
+
+                        true -> {
+                            MoneflectShell(
+                                themeMode = themeMode,
+                                onThemeModeChange = { nextMode ->
+                                    scope.launch {
+                                        themePreferences.setThemeMode(nextMode)
+                                        settingsRepository.setThemeMode(nextMode.name)
+                                    }
+                                },
+                                selectedIconKey = selectedIconKey,
+                                onSelectIcon = { iconKey ->
+                                    scope.launch {
+                                        appIconManager.selectIcon(iconKey)
+                                    }
+                                },
+                                onRestoreDefaultIcon = {
+                                    scope.launch {
+                                        appIconManager.restoreDefault()
+                                    }
+                                },
+                                homeContent = { navigateToPrimary ->
+                                    HomeScreen(
+                                        viewModel = homeViewModel,
+                                        onNavigateToActivity = {
+                                            navigateToPrimary(PrimaryDestination.ACTIVITY)
+                                        },
+                                        onNavigateToAccounts = {
+                                            navigateToPrimary(PrimaryDestination.ACCOUNTS)
+                                        },
+                                        onNavigateToInsights = {
+                                            navigateToPrimary(PrimaryDestination.INSIGHTS)
+                                        },
+                                        isRefreshing = isHomeRefreshing,
+                                        onRefresh = {
+                                            if (!isHomeRefreshing) {
+                                                val hasSmsPermission = ContextCompat.checkSelfPermission(
+                                                    this@MainActivity,
+                                                    Manifest.permission.READ_SMS,
+                                                ) == PackageManager.PERMISSION_GRANTED
+                                                if (hasSmsPermission) {
+                                                    runHomeFullScan()
+                                                } else {
+                                                    homeSmsPermissionLauncher.launch(Manifest.permission.READ_SMS)
+                                                }
+                                            }
+                                        },
+                                    )
+                                },
+                                activityContent = {
+                                    ActivityScreen(viewModel = activityViewModel)
+                                },
+                                accountsContent = {
+                                    AccountsScreen(viewModel = accountsViewModel)
+                                },
+                                insightsContent = {
+                                    InsightsScreen(viewModel = insightsViewModel)
+                                },
+                                settingsContent = { currentTheme, onSelectTheme, currentIconKey, onIconSelect, onIconRestore, onBack ->
+                                    SettingsScreen(
+                                        viewModel = settingsViewModel,
+                                        themeMode = currentTheme,
+                                        onSelectThemeMode = onSelectTheme,
+                                        selectedIconKey = currentIconKey,
+                                        onSelectIcon = onIconSelect,
+                                        onRestoreDefaultIcon = onIconRestore,
+                                        onClearLocalData = {
+                                            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                                container.database.clearAllTables()
+                                                container.part2Coordinator.refreshSources()
+                                            }
+                                        },
+                                        onBack = onBack,
+                                    )
+                                },
                             )
-                        },
-                    )
+                        }
+                    }
 
                     if (lockState.isLockEnabled && lockState.status == LockStatus.LOCKED) {
                         var authError by remember { mutableStateOf<String?>(null) }

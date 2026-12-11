@@ -34,4 +34,7 @@ interface BackupManifestDao {
         """
     )
     suspend fun updateVerificationState(id: String, state: String, verifiedAt: Long)
+
+    @Query("DELETE FROM backup_manifest")
+    suspend fun deleteAll()
 }

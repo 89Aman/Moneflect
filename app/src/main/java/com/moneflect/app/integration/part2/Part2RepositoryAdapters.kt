@@ -3,9 +3,14 @@ package com.moneflect.app.integration.part2
 import com.moneflect.app.data.local.dao.AccountDao
 import com.moneflect.app.data.local.dao.AuditEventDao
 import com.moneflect.app.data.local.dao.CategoryDao
+import com.moneflect.app.data.local.dao.CreditCardDao
 import com.moneflect.app.data.local.dao.MerchantRuleDao
 import com.moneflect.app.data.local.dao.TransactionDao
+import com.moneflect.app.data.local.entity.AccountEntity
+import com.moneflect.app.data.local.entity.AccountTypes
+import com.moneflect.app.data.local.entity.BalanceConfidenceLevel
 import com.moneflect.app.data.local.entity.CategorizationStates
+import com.moneflect.app.data.local.entity.CreditCardEntity
 import com.moneflect.app.data.repository.SettingsRepository
 import com.moneflect.part2.contracts.model.AuditEvent
 import com.moneflect.part2.contracts.model.CategorizationState
@@ -14,7 +19,9 @@ import com.moneflect.part2.contracts.model.MerchantRule
 import com.moneflect.part2.contracts.model.NormalizedTransaction
 import com.moneflect.part2.contracts.model.SourceSyncState
 import com.moneflect.part2.contracts.model.SourceType
+import com.moneflect.part2.contracts.model.TransactionDirection
 import com.moneflect.part2.contracts.model.TransactionSource
+import com.moneflect.part2.contracts.model.TransactionType
 import com.moneflect.part2.contracts.repository.AuditEventRepository
 import com.moneflect.part2.contracts.repository.CategoryRepository
 import com.moneflect.part2.contracts.repository.MerchantRuleRepository
@@ -27,6 +34,7 @@ import kotlinx.serialization.json.Json
 internal class Part2TransactionRepositoryAdapter(
     private val transactionDao: TransactionDao,
     private val accountDao: AccountDao,
+    private val creditCardDao: CreditCardDao? = null,
 ) : TransactionRepository {
 
     override suspend fun findById(id: String): NormalizedTransaction? =
@@ -53,16 +61,273 @@ internal class Part2TransactionRepositoryAdapter(
 
     override suspend fun upsert(transaction: NormalizedTransaction) {
         val existing = transactionDao.getById(transaction.id)
-        val resolvedAccountId = transaction.accountId?.takeIf { it.isNotBlank() }
-            ?: existing?.accountId
-            ?: accountDao.getAllAccounts().firstOrNull { !it.isArchived }?.id
-            ?: throw IllegalStateException("Create at least one account before syncing transactions.")
-        transactionDao.upsert(
-            transaction.toPart1Entity(
-                resolvedAccountId = resolvedAccountId,
-                existing = existing,
-            ),
+        val now = transaction.updatedAtEpochMillis.takeIf { it > 0L } ?: System.currentTimeMillis()
+        val bankName = extractBankName(transaction)
+        val resolvedAccountId = resolveAccountId(
+            transaction = transaction,
+            existingAccountId = existing?.accountId,
+            bankName = bankName,
+            now = now,
         )
+        val resolvedCreditCardId = resolveAndUpdateCreditCard(
+            transaction = transaction,
+            isNewTransaction = existing == null,
+            bankName = bankName,
+            now = now,
+        )
+
+        val entity = transaction.toPart1Entity(
+            resolvedAccountId = resolvedAccountId,
+            existing = existing,
+        ).let { mapped ->
+            if (mapped.creditCardId == null && resolvedCreditCardId != null) {
+                mapped.copy(creditCardId = resolvedCreditCardId)
+            } else {
+                mapped
+            }
+        }
+        transactionDao.upsert(entity)
+
+        if (existing == null) {
+            updateAccountBalanceOnNewTransaction(
+                accountId = resolvedAccountId,
+                transaction = transaction,
+                now = now,
+            )
+        }
+    }
+
+    private fun extractBankName(transaction: NormalizedTransaction): String? =
+        PhoneSmsScanner.extractBankName(
+            sender = transaction.primarySourceReference.orEmpty(),
+            body = "${transaction.merchant} ${transaction.description.orEmpty()}",
+        )
+
+    private suspend fun resolveAccountId(
+        transaction: NormalizedTransaction,
+        existingAccountId: String?,
+        bankName: String?,
+        now: Long,
+    ): String {
+        transaction.accountId?.takeIf { it.isNotBlank() }?.let { id ->
+            upgradeGenericAccountNameIfNeeded(accountDao.getById(id), bankName, now)
+            return id
+        }
+        existingAccountId?.takeIf { it.isNotBlank() }?.let { return it }
+
+        val allAccounts = accountDao.getAllAccounts()
+        val suffix = transaction.maskedAccountSuffix
+            ?.trim()
+            ?.takeLast(4)
+            ?.takeIf { it.isNotEmpty() }
+
+        if (suffix != null) {
+            allAccounts.firstOrNull {
+                !it.isArchived && it.maskedIdentifier?.takeLast(4) == suffix
+            }?.let { matched ->
+                upgradeGenericAccountNameIfNeeded(matched, bankName, now)
+                return matched.id
+            }
+
+            return createAutoDiscoveredAccount(
+                transaction = transaction,
+                allAccounts = allAccounts,
+                suffix = suffix,
+                nickname = "${bankName ?: "Bank"} ••$suffix",
+                bankOrProvider = bankName ?: "Auto-discovered",
+            )
+        }
+
+        allAccounts.firstOrNull { !it.isArchived }?.let { return it.id }
+
+        return createAutoDiscoveredAccount(
+            transaction = transaction,
+            allAccounts = allAccounts,
+            suffix = null,
+            nickname = bankName ?: "Primary Bank",
+            bankOrProvider = bankName ?: "Auto-discovered",
+        )
+    }
+
+    private suspend fun upgradeGenericAccountNameIfNeeded(
+        account: AccountEntity?,
+        bankName: String?,
+        now: Long,
+    ) {
+        if (account == null || bankName == null) return
+        val suffix = account.maskedIdentifier?.takeLast(4)?.takeIf { it.isNotEmpty() } ?: return
+        if (account.nickname == "Bank ••$suffix") {
+            accountDao.upsert(
+                account.copy(
+                    nickname = "$bankName ••$suffix",
+                    bankOrProvider = bankName,
+                    updatedAt = now,
+                ),
+            )
+        }
+    }
+
+    private suspend fun resolveAndUpdateCreditCard(
+        transaction: NormalizedTransaction,
+        isNewTransaction: Boolean,
+        bankName: String?,
+        now: Long,
+    ): String? {
+        val dao = creditCardDao ?: return null
+        val isCreditCardTx = transaction.type == TransactionType.CREDIT_CARD_PURCHASE ||
+            transaction.type == TransactionType.CREDIT_CARD_REPAYMENT ||
+            PhoneSmsScanner.isCreditCardMessage("${transaction.merchant} ${transaction.description.orEmpty()}")
+        if (!isCreditCardTx) return null
+
+        val suffix = transaction.maskedAccountSuffix
+            ?.trim()
+            ?.takeLast(4)
+            ?.takeIf { it.isNotEmpty() }
+
+        val allCards = dao.getAllCards()
+        var card = transaction.counterpartyAccountId?.let { id -> allCards.firstOrNull { it.id == id } }
+            ?: transaction.accountId?.let { id -> allCards.firstOrNull { it.id == id } }
+            ?: suffix?.let { s ->
+                allCards.firstOrNull { !it.isArchived && it.maskedIdentifier?.takeLast(4) == s }
+            }
+
+        if (card == null && suffix != null) {
+            val baseId = "cc_auto_$suffix"
+            val cardId = if (allCards.none { it.id == baseId }) {
+                baseId
+            } else {
+                "${baseId}_${java.util.UUID.randomUUID().toString().take(8)}"
+            }
+            card = CreditCardEntity(
+                id = cardId,
+                issuer = bankName ?: "Card",
+                nickname = "${bankName ?: "Card"} ••$suffix",
+                maskedIdentifier = suffix,
+                creditLimitMinor = 0L,
+                currentOutstandingMinor = 0L,
+                currency = transaction.currency.ifBlank { "INR" },
+                balanceConfidence = BalanceConfidenceLevel.ESTIMATED,
+                lastUpdatedAt = now,
+                isArchived = false,
+                createdAt = now,
+                updatedAt = now,
+            )
+            dao.upsertCard(card)
+        }
+
+        val resolvedCard = card ?: return null
+
+        val upgradedCard = if (bankName != null && suffix != null && resolvedCard.nickname == "Card ••$suffix") {
+            resolvedCard.copy(
+                issuer = bankName,
+                nickname = "$bankName ••$suffix",
+                updatedAt = now,
+            )
+        } else {
+            resolvedCard
+        }
+
+        if (isNewTransaction) {
+            val updatedOutstanding = when {
+                transaction.type == TransactionType.CREDIT_CARD_PURCHASE ||
+                    (transaction.type != TransactionType.CREDIT_CARD_REPAYMENT &&
+                        transaction.direction == TransactionDirection.DEBIT) ->
+                    upgradedCard.currentOutstandingMinor + transaction.amountMinor
+                transaction.type == TransactionType.CREDIT_CARD_REPAYMENT ||
+                    transaction.direction == TransactionDirection.CREDIT ->
+                    (upgradedCard.currentOutstandingMinor - transaction.amountMinor).coerceAtLeast(0L)
+                else -> upgradedCard.currentOutstandingMinor
+            }
+            dao.upsertCard(
+                upgradedCard.copy(
+                    currentOutstandingMinor = updatedOutstanding,
+                    lastUpdatedAt = now,
+                    updatedAt = now,
+                ),
+            )
+        } else if (upgradedCard !== resolvedCard) {
+            dao.upsertCard(upgradedCard)
+        }
+
+        return resolvedCard.id
+    }
+
+    private suspend fun updateAccountBalanceOnNewTransaction(
+        accountId: String,
+        transaction: NormalizedTransaction,
+        now: Long,
+    ) {
+        val account = accountDao.getById(accountId) ?: return
+        val shouldAdjustAccountBalance =
+            transaction.type != TransactionType.CREDIT_CARD_PURCHASE ||
+                account.accountType == AccountTypes.MANUAL_DEBT
+        val newCalculatedBalance = if (shouldAdjustAccountBalance) {
+            val delta = if (transaction.direction == TransactionDirection.CREDIT) {
+                transaction.amountMinor
+            } else {
+                -transaction.amountMinor
+            }
+            account.calculatedBalanceMinor + delta
+        } else {
+            account.calculatedBalanceMinor
+        }
+
+        val availableBalanceMinor = transaction.description
+            ?.let(PhoneSmsScanner::extractAvailableBalanceMinor)
+
+        val updatedAccount = if (availableBalanceMinor != null) {
+            account.copy(
+                calculatedBalanceMinor = newCalculatedBalance,
+                confirmedBalanceMinor = availableBalanceMinor,
+                balanceConfidence = BalanceConfidenceLevel.CONFIRMED,
+                balanceSource = "SMS_BALANCE",
+                lastSyncedAt = now,
+                updatedAt = now,
+            )
+        } else {
+            account.copy(
+                calculatedBalanceMinor = newCalculatedBalance,
+                updatedAt = now,
+            )
+        }
+        accountDao.upsert(updatedAccount)
+    }
+
+    private suspend fun createAutoDiscoveredAccount(
+        transaction: NormalizedTransaction,
+        allAccounts: List<AccountEntity>,
+        suffix: String?,
+        nickname: String,
+        bankOrProvider: String,
+    ): String {
+        val now = transaction.updatedAtEpochMillis.takeIf { it > 0L } ?: System.currentTimeMillis()
+        val baseId = if (suffix != null) "acc_auto_$suffix" else "acc_auto_primary"
+        val accountId = if (allAccounts.none { it.id == baseId }) {
+            baseId
+        } else {
+            "${baseId}_${java.util.UUID.randomUUID().toString().take(8)}"
+        }
+
+        val entity = AccountEntity(
+            id = accountId,
+            nickname = nickname,
+            bankOrProvider = bankOrProvider,
+            accountType = AccountTypes.BANK_SAVINGS,
+            maskedIdentifier = suffix,
+            currency = transaction.currency.ifBlank { "INR" },
+            openingBalanceMinor = 0L,
+            openingBalanceEffectiveAt = transaction.occurredAtEpochMillis.takeIf { it > 0L } ?: now,
+            calculatedBalanceMinor = 0L,
+            confirmedBalanceMinor = null,
+            balanceConfidence = BalanceConfidenceLevel.ESTIMATED,
+            balanceSource = "AUTO_DISCOVERED",
+            lastSyncedAt = now,
+            isArchived = false,
+            createdAt = now,
+            updatedAt = now,
+        )
+        accountDao.upsert(entity)
+        return accountId
     }
 
     override suspend fun updateCategory(

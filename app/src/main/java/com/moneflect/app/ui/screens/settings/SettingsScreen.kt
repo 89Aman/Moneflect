@@ -1,13 +1,16 @@
 package com.moneflect.app.ui.screens.settings
 
+import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -28,12 +31,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
@@ -71,6 +77,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -129,6 +136,7 @@ fun SettingsScreen(
     selectedIconKey: String,
     onSelectIcon: (String) -> Unit,
     onRestoreDefaultIcon: () -> Unit,
+    onClearLocalData: () -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -202,6 +210,40 @@ fun SettingsScreen(
         }
     }
 
+    val smsPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { _ ->
+        viewModel.runFullScanNow()
+    }
+
+    val launchGmailOAuth: () -> Unit = {
+        val activity = context.findActivity()
+        if (activity == null) {
+            viewModel.setSyncStatusMessage("Unable to launch Google sign-in from this screen.")
+        } else {
+            val provider = OAuthProvider.newBuilder("google.com")
+                .setScopes(listOf("https://www.googleapis.com/auth/gmail.readonly"))
+                .build()
+            FirebaseAuth.getInstance()
+                .startActivityForSignInWithProvider(activity, provider)
+                .addOnSuccessListener { authResult ->
+                    val accessToken = (authResult.credential as? OAuthCredential)?.accessToken
+                    if (!accessToken.isNullOrBlank()) {
+                        viewModel.connectGmailWithToken(accessToken)
+                    } else {
+                        viewModel.setSyncStatusMessage(
+                            "Google sign-in succeeded, but no Gmail access token was returned.",
+                        )
+                    }
+                }
+                .addOnFailureListener { err ->
+                    viewModel.setSyncStatusMessage(
+                        err.message ?: "Unable to connect Gmail right now.",
+                    )
+                }
+        }
+    }
+
     SettingsContent(
         uiState = uiState,
         themeMode = themeMode,
@@ -261,7 +303,9 @@ fun SettingsScreen(
             viewModel.clearExportStatus()
         },
         onToggleDataSource = { sourceType, enabled ->
-            if (sourceType == SourceType.NOTIFICATION && enabled) {
+            if (sourceType == SourceType.GMAIL && enabled && !viewModel.hasGmailAccessToken()) {
+                launchGmailOAuth()
+            } else if (sourceType == SourceType.NOTIFICATION && enabled) {
                 val granted = NotificationManagerCompat
                     .getEnabledListenerPackages(context)
                     .contains(context.packageName)
@@ -286,6 +330,13 @@ fun SettingsScreen(
         },
         onSyncDataSource = { sourceType ->
             when (sourceType) {
+                SourceType.GMAIL -> {
+                    if (!viewModel.hasGmailAccessToken()) {
+                        launchGmailOAuth()
+                    } else {
+                        viewModel.syncDataSource(SourceType.GMAIL)
+                    }
+                }
                 SourceType.STATEMENT_CSV -> {
                     pendingSafSourceType = SourceType.STATEMENT_CSV
                     safDocumentLauncher.launch(arrayOf("text/csv", "text/comma-separated-values"))
@@ -298,7 +349,17 @@ fun SettingsScreen(
             }
         },
         onClearSyncStatusMessage = viewModel::clearSyncStatusMessage,
-        onRunFullScanNow = viewModel::runFullScanNow,
+        onRunFullScanNow = {
+            val hasSmsPermission = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.READ_SMS,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (hasSmsPermission) {
+                viewModel.runFullScanNow()
+            } else {
+                smsPermissionLauncher.launch(Manifest.permission.READ_SMS)
+            }
+        },
         onSetAiEnabled = viewModel::setAiEnabled,
         onSetAiWifiOnly = viewModel::setAiWifiOnly,
         onStartAiModelDownload = viewModel::startAiModelDownload,
@@ -340,8 +401,15 @@ fun SettingsScreen(
         },
         localCloudError = localCloudError,
         onRunCloudBackup = viewModel::runCloudBackup,
-        onRestoreLatestCloudBackup = viewModel::restoreLatestCloudBackup,
+        onRestoreLatestCloudBackup = { backupId, secret ->
+            viewModel.restoreLatestCloudBackup(
+                recoverySecret = secret,
+                backupId = backupId,
+            )
+        },
+        onDeleteAllCloudBackups = viewModel::deleteAllCloudBackups,
         onDisconnectCloudAccount = viewModel::disconnectCloudAccount,
+        onClearLocalData = onClearLocalData,
         onSelectBackupSchedule = { freq ->
             viewModel.setBackupSchedule(freq) { applied ->
                 val scheduler = BackupWorkScheduler(context)
@@ -399,8 +467,10 @@ private fun SettingsContent(
     onSignInWithGoogle: () -> Unit,
     localCloudError: String?,
     onRunCloudBackup: (String) -> Unit,
-    onRestoreLatestCloudBackup: (String?) -> Unit,
+    onRestoreLatestCloudBackup: (String?, String?) -> Unit,
+    onDeleteAllCloudBackups: () -> Unit,
     onDisconnectCloudAccount: () -> Unit,
+    onClearLocalData: () -> Unit,
     onSelectBackupSchedule: (BackupScheduleFrequency) -> Unit,
     onCheckForOtaUpdate: () -> Unit,
     onDownloadOtaUpdate: (OtaReleaseManifest) -> Unit,
@@ -519,6 +589,7 @@ private fun SettingsContent(
                 localCloudError = localCloudError,
                 onRunCloudBackup = onRunCloudBackup,
                 onRestoreLatestCloudBackup = onRestoreLatestCloudBackup,
+                onDeleteAllCloudBackups = onDeleteAllCloudBackups,
                 onDisconnectCloudAccount = onDisconnectCloudAccount,
                 onSelectBackupSchedule = onSelectBackupSchedule,
                 onCheckForOtaUpdate = onCheckForOtaUpdate,
@@ -537,6 +608,7 @@ private fun SettingsContent(
                 onClearBiometricError = onClearBiometricError,
                 onSelectInactivityTimeout = onSelectInactivityTimeout,
                 onTogglePrivacyScreen = onTogglePrivacyScreen,
+                onClearLocalData = onClearLocalData,
                 expanded = privacyExpanded,
                 onToggleExpanded = { privacyExpanded = !privacyExpanded },
             )
@@ -876,10 +948,12 @@ private fun PrivacyAndSecuritySection(
     onClearBiometricError: () -> Unit,
     onSelectInactivityTimeout: (Long) -> Unit,
     onTogglePrivacyScreen: (Boolean) -> Unit,
+    onClearLocalData: () -> Unit,
     expanded: Boolean,
     onToggleExpanded: () -> Unit,
 ) {
     val reducedMotion = MoneflectThemeTokens.isReducedMotion
+    var showClearLocalDataDialog by remember { mutableStateOf(false) }
     SectionCard(
         title = "Privacy & Security",
         subtitle = "Local encryption, biometric lock, and screen privacy",
@@ -1126,6 +1200,87 @@ private fun PrivacyAndSecuritySection(
                 onCheckedChange = onTogglePrivacyScreen,
             )
         }
+
+        HorizontalDivider(color = MoneflectThemeTokens.extendedColors.divider)
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .clickable { showClearLocalDataDialog = true }
+                .padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = "Clear Local Data",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                Text(
+                    text = "Erase all local transactions, accounts, and cached data on this device.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MoneflectThemeTokens.extendedColors.mutedText,
+                )
+            }
+            TextButton(
+                onClick = { showClearLocalDataDialog = true },
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error,
+                ),
+            ) {
+                Text("Clear", style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+
+    if (showClearLocalDataDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearLocalDataDialog = false },
+            title = { Text("Clear Local Data?") },
+            text = {
+                Text(
+                    text = "This permanently erases all local transactions, accounts, and cached records on this device. Cloud backups are not deleted.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showClearLocalDataDialog = false
+                        onClearLocalData()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                ) {
+                    Text("Clear Data")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearLocalDataDialog = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
     }
 }
 
@@ -1429,9 +1584,11 @@ private fun launcherIconPalette(iconKey: String): Pair<Color, Color> = when (ico
     else -> Color(0xFF2E5942) to LightBackground
 }
 
-private fun formatByteSize(bytes: Int): String = when {
-    bytes < 1024 -> "$bytes B"
-    bytes < 1024 * 1024 -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
+private fun formatByteSize(bytes: Int): String = formatByteSize(bytes.toLong())
+
+private fun formatByteSize(bytes: Long): String = when {
+    bytes < 1024L -> "$bytes B"
+    bytes < 1024L * 1024L -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
     else -> String.format(Locale.US, "%.2f MB", bytes / (1024.0 * 1024.0))
 }
 
@@ -1885,7 +2042,8 @@ private fun CloudBackupAndUpdatesSection(
     onSignInWithGoogle: () -> Unit,
     localCloudError: String?,
     onRunCloudBackup: (String) -> Unit,
-    onRestoreLatestCloudBackup: (String?) -> Unit,
+    onRestoreLatestCloudBackup: (String?, String?) -> Unit,
+    onDeleteAllCloudBackups: () -> Unit,
     onDisconnectCloudAccount: () -> Unit,
     onSelectBackupSchedule: (BackupScheduleFrequency) -> Unit,
     onCheckForOtaUpdate: () -> Unit,
@@ -1899,6 +2057,7 @@ private fun CloudBackupAndUpdatesSection(
     val reducedMotion = MoneflectThemeTokens.isReducedMotion
     var showBackupSecretDialog by remember { mutableStateOf(false) }
     var showRestoreSecretDialog by remember { mutableStateOf(false) }
+    var showDeleteCloudBackupsDialog by remember { mutableStateOf(false) }
     var secretInput by remember { mutableStateOf("") }
 
     SectionCard(
@@ -1977,11 +2136,33 @@ private fun CloudBackupAndUpdatesSection(
         }
 
         if (cloud.isSignedIn) {
-            TextButton(
-                onClick = onDisconnectCloudAccount,
-                enabled = !cloud.isBusy,
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Disconnect cloud account", style = MaterialTheme.typography.labelMedium)
+                TextButton(
+                    onClick = onDisconnectCloudAccount,
+                    enabled = !cloud.isBusy,
+                ) {
+                    Text("Disconnect cloud account", style = MaterialTheme.typography.labelMedium)
+                }
+
+                TextButton(
+                    onClick = { showDeleteCloudBackupsDialog = true },
+                    enabled = cloud.isSignedIn && !cloud.isBusy && cloud.cloudBackups.isNotEmpty(),
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Delete Cloud Backups", style = MaterialTheme.typography.labelMedium)
+                }
             }
         }
 
@@ -2212,11 +2393,95 @@ private fun CloudBackupAndUpdatesSection(
     }
 
     if (showRestoreSecretDialog) {
+        val sortedBackups = remember(cloud.cloudBackups) {
+            cloud.cloudBackups.sortedByDescending { it.createdAtEpochMs }
+        }
+        var selectedBackupId by remember(showRestoreSecretDialog, sortedBackups) {
+            mutableStateOf(sortedBackups.firstOrNull()?.backupId)
+        }
+        val dateFormatter = remember {
+            SimpleDateFormat("MMM d, yyyy · HH:mm", Locale.getDefault())
+        }
+
         AlertDialog(
             onDismissRequest = { showRestoreSecretDialog = false },
-            title = { Text("Restore Latest Backup") },
+            title = { Text("Restore Cloud Backup") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (sortedBackups.isNotEmpty()) {
+                        Text(
+                            text = "Select a backup to restore:",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 200.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            sortedBackups.forEachIndexed { index, backup ->
+                                val isSelected = selectedBackupId == backup.backupId
+                                val formattedDate = remember(backup.createdAtEpochMs) {
+                                    dateFormatter.format(Date(backup.createdAtEpochMs))
+                                }
+                                val latestTag = if (index == 0) " (Latest)" else ""
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable(role = Role.RadioButton) {
+                                            selectedBackupId = backup.backupId
+                                        },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                                    },
+                                    border = BorderStroke(
+                                        width = if (isSelected) 1.5.dp else 1.dp,
+                                        color = if (isSelected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MoneflectThemeTokens.extendedColors.divider
+                                        },
+                                    ),
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        RadioButton(
+                                            selected = isSelected,
+                                            onClick = null,
+                                        )
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            Text(
+                                                text = "$formattedDate$latestTag",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = "ID ${backup.backupId.take(8)} · ${formatByteSize(backup.sizeBytes)}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MoneflectThemeTokens.extendedColors.mutedText,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     Text(
                         text = "Optional: enter your backup passphrase if restoring on a new phone.",
                         style = MaterialTheme.typography.bodySmall,
@@ -2236,7 +2501,10 @@ private fun CloudBackupAndUpdatesSection(
                         val value = secretInput
                         secretInput = ""
                         showRestoreSecretDialog = false
-                        onRestoreLatestCloudBackup(value.takeIf { it.isNotBlank() })
+                        onRestoreLatestCloudBackup(
+                            selectedBackupId,
+                            value.takeIf { it.isNotBlank() },
+                        )
                     },
                 ) {
                     Text("Restore")
@@ -2244,6 +2512,38 @@ private fun CloudBackupAndUpdatesSection(
             },
             dismissButton = {
                 TextButton(onClick = { showRestoreSecretDialog = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+
+    if (showDeleteCloudBackupsDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteCloudBackupsDialog = false },
+            title = { Text("Delete All Cloud Backups?") },
+            text = {
+                Text(
+                    text = "This permanently deletes all ${cloud.cloudBackups.size} encrypted backup(s) from your cloud storage. Your local data on this device will not be affected.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteCloudBackupsDialog = false
+                        onDeleteAllCloudBackups()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                ) {
+                    Text("Delete All")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteCloudBackupsDialog = false }) {
                     Text("Cancel")
                 }
             },

@@ -1,11 +1,12 @@
 {
-  "versionCode": 6,
-  "versionName": "0.1.5",
-  "downloadUrl": "https://github.com/89Aman/Moneflect/releases/download/v0.1.5/app-release.apk",
-  "sha256Checksum": "8475be8c251a4f83db579b352358247f389fbd5064a5ba1e6f10e684a62d14",
-  "sizeBytes": 14045930,
+  "versionCode": 8,
+  "versionName": "0.2.0",
+  "downloadUrl": "https://github.com/89Aman/Moneflect/releases/download/v0.2.0/app-release.apk",
+  "sha256Checksum": "d7eb5f1f3f934e52ce045288d9e409cb20e690a863e43412e517a0d8f8352096",
+  "sizeBytes": 14095190,
   "minAndroidSdk": 26,
-  "releaseNotes": "Full reliability fix: real file export/share, cold-start biometric lock + enrollment guard, Notification Access OS intent, Google Sign-In for Cloud Backup, live OTA progress, post-restore repo refresh, and dialog validation across Home/Activity/Accounts/Insights.",
-  "publishedAtEpochMs": 1796928000000,
-  "mandatory": false
+  "releaseNotes": "Moneflect v0.2.0: First-run Welcome & Sign-In with guided permissions, deep 2,000-SMS & Gmail scanning with auto-discovered bank accounts & credit cards, live spent/paid/received balance updates, FlateDecode PDF & real bank CSV import, Play Integrity App Check, Ed25519-signed OTA updates, Backup Picker, and Cloud/Local data deletion.",
+  "publishedAtEpochMs": 1796956000000,
+  "mandatory": false,
+  "signatureBase64": "VFQs0Mo2vZjnyUFmHie9BImqXTRVPtPN8xDnTb/2XvMSscXOtT4sVo3uM6ivD0l2afxbAn4UxDvC2TQIUphdDA=="
 }

@@ -23,7 +23,7 @@ import java.security.MessageDigest
 class SafDocumentImporter(
     private val documentOpener: SafDocumentOpener,
     private val eventProcessor: FinancialEventProcessor,
-    private val pdfTextExtractor: PdfTextExtractor = PlainTextPdfExtractor,
+    private val pdfTextExtractor: PdfTextExtractor = PdfFlateTextExtractor,
     private val sourceSyncStateRepository: SourceSyncStateRepository? = null,
     private val auditEventRepository: AuditEventRepository? = null,
     private val clock: ClockProvider = ClockProvider { System.currentTimeMillis() },
@@ -91,7 +91,8 @@ class SafDocumentImporter(
         val now = clock.nowEpochMillis()
         val docKey = sha256Prefix(handle.uri + ":" + handle.displayName)
 
-        if (lines.size < 2) {
+        val headerIndex = detectHeaderRowIndex(lines)
+        if (headerIndex >= lines.lastIndex) {
             recordSourceSync(SourceType.STATEMENT_CSV, now)
             return StatementImportResult(
                 sourceType = SourceType.STATEMENT_CSV,
@@ -105,17 +106,19 @@ class SafDocumentImporter(
             )
         }
 
-        val headers = parseCsvRow(lines.first()).map { it.trim() }
+        val delimiter = detectDelimiter(lines[headerIndex])
+        val headers = parseCsvRow(lines[headerIndex], delimiter).map { it.trim() }
         var totalRead = 0
         var accepted = 0
         var merged = 0
         var needsReview = 0
         var discarded = 0
 
-        for (index in 1 until lines.size) {
+        for (index in (headerIndex + 1) until lines.size) {
             val rawLine = lines[index]
-            val columns = parseCsvRow(rawLine)
-            if (columns.all { it.isBlank() }) continue
+            if (isSeparatorLine(rawLine)) continue
+            val columns = parseCsvRow(rawLine, delimiter)
+            if (columns.all { it.isBlank() } || isSummaryOrTotalLine(columns)) continue
             totalRead++
 
             if (SensitiveContentGuard.containsSensitiveAuthContent(rawLine)) {
@@ -123,10 +126,7 @@ class SafDocumentImporter(
                 continue
             }
 
-            val normalizedRowText = headers.zip(columns)
-                .filter { (_, value) -> value.isNotBlank() }
-                .joinToString(" | ") { (header, value) -> "$header: ${value.trim()}" }
-                .ifBlank { rawLine.trim() }
+            val normalizedRowText = buildNormalizedCsvRowText(headers, columns, rawLine)
 
             val rawEvent = RawFinancialEvent(
                 eventId = "saf-csv:$docKey:row:$index",
@@ -278,10 +278,54 @@ class SafDocumentImporter(
 
     private fun readNonBlankLines(inputStream: InputStream): List<String> =
         inputStream.bufferedReader(Charsets.UTF_8).useLines { seq ->
-            seq.map { it.trim() }.filter { it.isNotEmpty() }.toList()
+            seq.map { it.trimStart('\uFEFF').trim() }
+                .filter { it.isNotEmpty() }
+                .toList()
         }
 
-    internal fun parseCsvRow(line: String): List<String> {
+    internal fun detectHeaderRowIndex(lines: List<String>): Int {
+        for (index in lines.indices) {
+            val line = lines[index]
+            if (isSeparatorLine(line)) continue
+            val delim = detectDelimiter(line)
+            val cols = parseCsvRow(line, delim).map { it.trim().lowercase() }
+            if (cols.size < 2) continue
+            val matchedKeywords = mutableSetOf<String>()
+            for (col in cols) {
+                for (kw in CSV_HEADER_KEYWORDS) {
+                    if (col.contains(kw)) {
+                        matchedKeywords.add(kw)
+                    }
+                }
+            }
+            if (matchedKeywords.size >= 2) {
+                return index
+            }
+        }
+        return 0
+    }
+
+    internal fun detectDelimiter(line: String): Char {
+        var commaCount = 0
+        var semicolonCount = 0
+        var tabCount = 0
+        var inQuotes = false
+        for (ch in line) {
+            when (ch) {
+                '"' -> inQuotes = !inQuotes
+                ',' -> if (!inQuotes) commaCount++
+                ';' -> if (!inQuotes) semicolonCount++
+                '\t' -> if (!inQuotes) tabCount++
+            }
+        }
+        return when {
+            tabCount > 0 && tabCount >= commaCount && tabCount >= semicolonCount -> '\t'
+            semicolonCount > commaCount -> ';'
+            else -> ','
+        }
+    }
+
+    internal fun parseCsvRow(line: String, delimiter: Char = ','): List<String> {
         val result = mutableListOf<String>()
         val current = StringBuilder()
         var inQuotes = false
@@ -298,7 +342,7 @@ class SafDocumentImporter(
                     }
                 }
 
-                ch == ',' && !inQuotes -> {
+                ch == delimiter && !inQuotes -> {
                     result.add(current.toString())
                     current.clear()
                 }
@@ -309,6 +353,72 @@ class SafDocumentImporter(
         }
         result.add(current.toString())
         return result
+    }
+
+    private fun isSeparatorLine(line: String): Boolean =
+        line.all { it == '*' || it == '-' || it == '=' || it == '_' || it == ',' || it == ';' || it == '\t' || it.isWhitespace() }
+
+    private fun isSummaryOrTotalLine(columns: List<String>): Boolean {
+        val firstCell = columns.firstOrNull { it.isNotBlank() }?.trim()?.lowercase() ?: return true
+        return SUMMARY_ROW_REGEX.matches(firstCell)
+    }
+
+    private fun buildNormalizedCsvRowText(
+        headers: List<String>,
+        columns: List<String>,
+        rawLine: String,
+    ): String {
+        val parts = mutableListOf<String>()
+        var directionHint: String? = null
+
+        headers.zip(columns).forEach { (header, rawValue) ->
+            val value = rawValue.trim()
+            if (value.isNotBlank()) {
+                parts.add("$header: $value")
+                if (directionHint == null) {
+                    val amountToken = extractPositiveAmountToken(value)
+                    if (amountToken != null) {
+                        when {
+                            isDebitHeader(header) -> directionHint = "debited Rs. $amountToken"
+                            isCreditHeader(header) -> directionHint = "credited Rs. $amountToken"
+                        }
+                    }
+                }
+            }
+        }
+
+        if (directionHint != null) {
+            parts.add(directionHint!!)
+        }
+
+        return parts.joinToString(" | ").ifBlank { rawLine.trim() }
+    }
+
+    private fun isDebitHeader(header: String): Boolean {
+        val lower = header.trim().lowercase()
+        return lower.contains("withdrawal") ||
+            lower.contains("debit") ||
+            lower == "dr" ||
+            lower.contains("(dr)")
+    }
+
+    private fun isCreditHeader(header: String): Boolean {
+        val lower = header.trim().lowercase()
+        return lower.contains("deposit") ||
+            lower.contains("credit") ||
+            lower == "cr" ||
+            lower.contains("(cr)")
+    }
+
+    private fun extractPositiveAmountToken(rawValue: String): String? {
+        val cleaned = rawValue
+            .replace("Rs.", "", ignoreCase = true)
+            .replace("INR", "", ignoreCase = true)
+            .replace("₹", "")
+            .trim()
+        if (cleaned.isEmpty() || cleaned == "-" || cleaned == "--") return null
+        val numeric = cleaned.replace(",", "").toBigDecimalOrNull() ?: return null
+        return if (numeric > java.math.BigDecimal.ZERO) cleaned else null
     }
 
     private fun looksLikeStatementTransactionLine(line: String): Boolean {
@@ -341,6 +451,26 @@ class SafDocumentImporter(
     }
 
     companion object {
+        private val CSV_HEADER_KEYWORDS = listOf(
+            "date",
+            "txn",
+            "narration",
+            "description",
+            "particulars",
+            "remark",
+            "debit",
+            "credit",
+            "withdrawal",
+            "deposit",
+            "amount",
+            "balance",
+        )
+
+        private val SUMMARY_ROW_REGEX = Regex(
+            """^(?:grand\s+total|total(?:\s+(?:debit|credit|withdrawal|deposit|amount)s?)?|opening\s+balance|closing\s+balance|statement\s+summary|balance\s+(?:b/f|c/f)|brought\s+forward|carried\s+forward)(?:\s*[:\-].*)?$""",
+            RegexOption.IGNORE_CASE,
+        )
+
         private val DATE_PATTERN = Regex(
             """\b(?:\d{1,2}[-/]\d{1,2}[-/]\d{2,4}|\d{4}-\d{2}-\d{2}|\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{2,4})\b""",
             RegexOption.IGNORE_CASE,
