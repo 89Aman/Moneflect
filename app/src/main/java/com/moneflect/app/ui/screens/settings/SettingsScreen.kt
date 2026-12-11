@@ -227,7 +227,11 @@ fun SettingsScreen(
             FirebaseAuth.getInstance()
                 .startActivityForSignInWithProvider(activity, provider)
                 .addOnSuccessListener { authResult ->
-                    val accessToken = (authResult.credential as? OAuthCredential)?.accessToken
+                    val oauth = authResult.credential as? OAuthCredential
+                    oauth?.idToken?.takeIf { it.isNotBlank() }?.let { idToken ->
+                        viewModel.signInWithGoogleIdToken(idToken)
+                    }
+                    val accessToken = oauth?.accessToken
                     if (!accessToken.isNullOrBlank()) {
                         viewModel.connectGmailWithToken(accessToken)
                     } else {

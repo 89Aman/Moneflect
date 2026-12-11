@@ -43,29 +43,51 @@ data class AdkAgentResponse(
     val actions: List<AdkProposedAction>,
 )
 
+sealed interface AdkQueryResult {
+    data class Success(val response: AdkAgentResponse) : AdkQueryResult
+    data class Failure(val reason: String) : AdkQueryResult
+}
+
 /**
  * Stateless HTTP client for the Moneflect Google ADK service (`adk_service/README.md`).
  */
 class RemoteAdkAgentClient(
-    private val httpPost: (url: String, body: String, bearerToken: String?) -> String? = ::defaultHttpPost,
+    private val httpPost: (url: String, body: String, bearerToken: String?) -> AdkHttpOutcome = ::defaultHttpPost,
 ) {
+    data class AdkHttpOutcome(
+        val statusCode: Int,
+        val body: String? = null,
+        val error: String? = null,
+    )
+
     suspend fun query(
         endpointUrl: String,
         prompt: String,
         contextJson: JsonObject,
         bearerToken: String?,
-    ): AdkAgentResponse? = withContext(Dispatchers.IO) {
+    ): AdkQueryResult = withContext(Dispatchers.IO) {
         val cleanUrl = endpointUrl.trim().trimEnd('/')
-        if (cleanUrl.isBlank()) return@withContext null
+        if (cleanUrl.isBlank()) return@withContext AdkQueryResult.Failure("ADK URL missing")
 
         val payload = buildJsonObject {
             put("prompt", prompt)
             put("context", contextJson)
         }.toString()
 
-        val raw = runCatching { httpPost("$cleanUrl/", payload, bearerToken) }.getOrNull()
-            ?: return@withContext null
-        parseResponse(raw)
+        val outcome = runCatching { httpPost("$cleanUrl/", payload, bearerToken) }
+            .getOrElse { return@withContext AdkQueryResult.Failure(it.message ?: "Network error") }
+
+        if (outcome.statusCode !in 200..299 || outcome.body.isNullOrBlank()) {
+            val reason = when (outcome.statusCode) {
+                401 -> "ADK HTTP 401 (re-sign in with Google)"
+                403 -> "ADK HTTP 403 (check Cloud Run IAM)"
+                else -> outcome.error ?: "ADK HTTP ${outcome.statusCode}"
+            }
+            return@withContext AdkQueryResult.Failure(reason)
+        }
+        val parsed = parseResponse(outcome.body)
+            ?: return@withContext AdkQueryResult.Failure("Invalid ADK response")
+        AdkQueryResult.Success(parsed)
     }
 
     companion object {
@@ -107,7 +129,7 @@ class RemoteAdkAgentClient(
         private fun JsonObject.str(key: String): String? =
             this[key]?.let { (it as? JsonPrimitive)?.contentOrNull }?.trim()?.takeIf { it.isNotEmpty() }
 
-        private fun defaultHttpPost(url: String, body: String, bearerToken: String?): String? {
+        private fun defaultHttpPost(url: String, body: String, bearerToken: String?): AdkHttpOutcome {
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 12_000
@@ -121,8 +143,15 @@ class RemoteAdkAgentClient(
             }
             return try {
                 conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-                if (conn.responseCode !in 200..299) null
-                else conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    AdkHttpOutcome(statusCode = code, error = "HTTP $code")
+                } else {
+                    val text = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    AdkHttpOutcome(statusCode = code, body = text)
+                }
+            } catch (t: Throwable) {
+                AdkHttpOutcome(statusCode = 0, error = t.message ?: "Network error")
             } finally {
                 conn.disconnect()
             }

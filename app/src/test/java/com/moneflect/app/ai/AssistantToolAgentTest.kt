@@ -179,16 +179,19 @@ class AssistantToolAgentTest {
         )
 
         val adkClient = RemoteAdkAgentClient { _, _, _ ->
-            """
-            {
-              "reply": "Renamed your account, deleted the duplicate transaction, and set your Food budget.",
-              "actions": [
-                { "type": "RENAME_ACCOUNT", "accountId": "acc-1", "nickname": "HDFC Salary", "bankOrProvider": "HDFC" },
-                { "type": "DELETE_TRANSACTION", "transactionId": "tx-del-1" },
-                { "type": "UPSERT_BUDGET", "categoryId": "cat_food", "monthlyLimitMinor": 800000, "effectiveMonth": "2026-12" }
-              ]
-            }
-            """.trimIndent()
+            RemoteAdkAgentClient.AdkHttpOutcome(
+                statusCode = 200,
+                body = """
+                {
+                  "reply": "Renamed your account, deleted the duplicate transaction, and set your Food budget.",
+                  "actions": [
+                    { "type": "RENAME_ACCOUNT", "accountId": "acc-1", "nickname": "HDFC Salary", "bankOrProvider": "HDFC" },
+                    { "type": "DELETE_TRANSACTION", "transactionId": "tx-del-1" },
+                    { "type": "UPSERT_BUDGET", "categoryId": "cat_food", "monthlyLimitMinor": 800000, "effectiveMonth": "2026-12" }
+                  ]
+                }
+                """.trimIndent(),
+            )
         }
 
         val agent = AssistantToolAgent(

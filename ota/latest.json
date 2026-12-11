@@ -1,12 +1,12 @@
 {
-  "versionCode": 11,
-  "versionName": "0.2.3",
-  "downloadUrl": "https://github.com/89Aman/Moneflect/releases/download/v0.2.3/app-release.apk",
-  "sha256Checksum": "7ad03296432070809741170e991a8e403fbb6339cb105dafbd7aeb5c21aea782",
-  "sizeBytes": 17925821,
+  "versionCode": 12,
+  "versionName": "0.2.4",
+  "downloadUrl": "https://github.com/89Aman/Moneflect/releases/download/v0.2.4/app-release.apk",
+  "sha256Checksum": "b9ae5a348bf40bbe7ed8c77931a384e75106c4e048f1c9560ff9b481e9589847",
+  "sizeBytes": 17909437,
   "minAndroidSdk": 26,
-  "releaseNotes": "Moneflect v0.2.3: Non-overlapping TopAppBar AI Chat button, polished chat UI, full-ledger real-time control, automatic rule learning on Activity edits, and Google ADK Cloud Run agent integration using Google Sign-In ID tokens.",
-  "publishedAtEpochMs": 1797015000000,
+  "releaseNotes": "Moneflect v0.2.4: Persist Google ID token on Gmail sign-in as well, and surface explicit ADK Cloud Run / fallback status in AI Chat instead of silent fallback.",
+  "publishedAtEpochMs": 1797025000000,
   "mandatory": false,
-  "signatureBase64": "RljO7RqNf2apCk/GYegKvGcSDj8iVCZU5B7C/n8F7sSgUeFQ3txo0rxECaxGtesJoSMVS1kstzbMxnKMNaGsAA=="
+  "signatureBase64": "hd7TRnsOT46apVhxW+R8iD3+6hFHWpk2NyhvAkr57QBG/h0QOrfTR8wtEyQ1afp+dAyBZ8dOt+Rri5Z4f9CvDw=="
 }

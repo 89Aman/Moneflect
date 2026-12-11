@@ -63,28 +63,51 @@ class AssistantToolAgent(
         // Try remote ADK agent first when client + endpoint + Google ID token are available
         val endpoint = runCatching { adkEndpointProvider() }.getOrDefault("")
         val bearer = runCatching { adkBearerTokenProvider() }.getOrNull()
-        if (remoteAdkClient != null && endpoint.isNotBlank() && !bearer.isNullOrBlank()) {
-            val snapshot = buildSanitizedContextSnapshot()
-            val adkReply = remoteAdkClient.query(
-                endpointUrl = endpoint,
-                prompt = trimmed,
-                contextJson = snapshot,
-                bearerToken = bearer,
-            )
-            if (adkReply != null) {
-                val appliedCount = executeAdkActions(adkReply.actions)
-                val summary = if (appliedCount > 0) {
-                    "Applied $appliedCount local ledger update${if (appliedCount == 1) "" else "s"}"
-                } else {
-                    "ADK Cloud Run"
+        var fallbackNote: String? = null
+        if (remoteAdkClient != null && endpoint.isNotBlank()) {
+            if (bearer.isNullOrBlank()) {
+                fallbackNote = "Local mode (Sign in with Google to connect ADK)"
+            } else {
+                val snapshot = buildSanitizedContextSnapshot()
+                when (
+                    val adkResult = remoteAdkClient.query(
+                        endpointUrl = endpoint,
+                        prompt = trimmed,
+                        contextJson = snapshot,
+                        bearerToken = bearer,
+                    )
+                ) {
+                    is AdkQueryResult.Success -> {
+                        val appliedCount = executeAdkActions(adkResult.response.actions)
+                        val summary = if (appliedCount > 0) {
+                            "ADK Cloud Run • Applied $appliedCount local update${if (appliedCount == 1) "" else "s"}"
+                        } else {
+                            "ADK Cloud Run"
+                        }
+                        return@withContext AssistantChatMessage(
+                            isUser = false,
+                            text = adkResult.response.reply.ifBlank { "Done." },
+                            actionSummary = summary,
+                        )
+                    }
+                    is AdkQueryResult.Failure -> {
+                        fallbackNote = "Local mode (${adkResult.reason})"
+                    }
                 }
-                return@withContext AssistantChatMessage(
-                    isUser = false,
-                    text = adkReply.reply.ifBlank { "Done." },
-                    actionSummary = summary,
-                )
             }
         }
+
+        val localReply = handleLocally(trimmed)
+        if (fallbackNote != null && localReply.actionSummary.isNullOrBlank()) {
+            return@withContext localReply.copy(actionSummary = fallbackNote)
+        }
+        localReply
+    }
+
+    suspend fun hasAdkToken(): Boolean =
+        !runCatching { adkBearerTokenProvider() }.getOrNull().isNullOrBlank()
+
+    private suspend fun handleLocally(trimmed: String): AssistantChatMessage {
 
         val lower = trimmed.lowercase()
 
@@ -92,12 +115,12 @@ class AssistantToolAgent(
         if (lower.contains("bill") || lower.contains("due") || lower.contains("statement") ||
             (lower.contains("credit card") && !lower.contains("category") && !lower.contains("mark"))
         ) {
-            return@withContext buildCreditCardBillsReply()
+            return buildCreditCardBillsReply()
         }
 
         // 2. Budget creation / update
         if (lower.contains("budget") && budgetDao != null) {
-            handleBudgetPrompt(trimmed)?.let { return@withContext it }
+            handleBudgetPrompt(trimmed)?.let { return it }
         }
 
         // 3. Online brand lookup
@@ -107,7 +130,7 @@ class AssistantToolAgent(
             val brandQuery = trimmed
                 .replace(Regex("(?i)^(what is|search online for|search|look up|lookup|who is)\\s+"), "")
                 .trim(' ', '?', '.')
-            return@withContext handleBrandLookup(brandQuery)
+            return handleBrandLookup(brandQuery)
         }
 
         // 4. Self-transfer or category rule learning / transaction update
@@ -115,7 +138,7 @@ class AssistantToolAgent(
             lower.contains("mark ") || lower.contains("recategorize") || lower.contains("category") ||
             lower.contains("->") || lower.contains("=") || lower.contains("change ")
         ) {
-            return@withContext handleRuleAndRecategorize(trimmed)
+            return handleRuleAndRecategorize(trimmed)
         }
 
         // 5. Fallback: search transactions
@@ -126,13 +149,13 @@ class AssistantToolAgent(
         }
         if (matches.isNotEmpty()) {
             val totalMinor = matches.sumOf { it.amountMinor }
-            return@withContext AssistantChatMessage(
+            return AssistantChatMessage(
                 isUser = false,
                 text = "Found ${matches.size} transactions matching \"$trimmed\" totaling ₹${formatMinor(totalMinor)}. You can tell me a category to recategorize and learn a rule.",
             )
         }
 
-        AssistantChatMessage(
+        return AssistantChatMessage(
             isUser = false,
             text = "Try:\n• \"Self transfer from my mother account -> Self Transfer\"\n• \"What is Rebel Foods?\"\n• \"Set Food budget to 8000\"\n• \"Show my credit card bills\"",
         )
