@@ -113,6 +113,11 @@ class MainActivity : FragmentActivity() {
                         try {
                             container.part2Coordinator.runFullScanNow()
                             container.part3Coordinator.refreshStatus()
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (t: Throwable) {
+                            com.google.firebase.crashlytics.FirebaseCrashlytics.getInstance()
+                                .recordException(t)
                         } finally {
                             isHomeRefreshing = false
                         }
@@ -228,6 +233,11 @@ class MainActivity : FragmentActivity() {
                                             try {
                                                 container.part2Coordinator.runFullScanNow()
                                                 container.part3Coordinator.refreshStatus()
+                                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                                throw e
+                                            } catch (t: Throwable) {
+                                                com.google.firebase.crashlytics.FirebaseCrashlytics.getInstance()
+                                                    .recordException(t)
                                             } finally {
                                                 settingsRepository.setString(
                                                     "onboarding_completed",

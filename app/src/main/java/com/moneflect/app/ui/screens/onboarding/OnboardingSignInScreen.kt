@@ -151,7 +151,7 @@ fun OnboardingSignInScreen(
                 }
                 .addOnFailureListener { err ->
                     isSigningIn = false
-                    authError = err.message ?: "Google sign-in failed."
+                    authError = formatGoogleSignInError(err, "Google sign-in failed.")
                 }
         }
     }
@@ -457,4 +457,13 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+private fun formatGoogleSignInError(err: Throwable, fallback: String): String {
+    val raw = err.message.orEmpty()
+    return if (raw.contains("CONFIGURATION_NOT_FOUND", ignoreCase = true)) {
+        "Google Sign-In is not configured in Firebase Authentication yet."
+    } else {
+        raw.ifBlank { fallback }
+    }
 }

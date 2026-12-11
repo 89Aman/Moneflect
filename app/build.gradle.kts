@@ -7,6 +7,7 @@ plugins {
     alias(libs.plugins.room)
     alias(libs.plugins.google.services)
     alias(libs.plugins.firebase.crashlytics)
+    alias(libs.plugins.sentry.android)
 }
 
 val localProperties = Properties().apply {
@@ -20,6 +21,8 @@ val releaseStoreFile = releaseStoreFileName?.let { project.file(it) }?.takeIf { 
 val releaseStorePassword = localProperties.getProperty("MONEFLECT_RELEASE_STORE_PASSWORD")
 val releaseKeyAlias = localProperties.getProperty("MONEFLECT_RELEASE_KEY_ALIAS")
 val releaseKeyPassword = localProperties.getProperty("MONEFLECT_RELEASE_KEY_PASSWORD")
+val sentryDsn = providers.environmentVariable("SENTRY_DSN").orNull
+    ?: localProperties.getProperty("SENTRY_DSN").orEmpty()
 
 android {
     namespace = "com.moneflect.app"
@@ -30,8 +33,10 @@ android {
         applicationId = "com.moneflect.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.2.0"
+        versionCode = 9
+        versionName = "0.2.1"
+
+        buildConfigField("String", "SENTRY_DSN", "\"$sentryDsn\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -86,6 +91,17 @@ room {
     schemaDirectory("$projectDir/schemas")
 }
 
+sentry {
+    org.set("novetra-labs")
+    projectName.set("moneflect")
+    authToken.set(providers.environmentVariable("SENTRY_AUTH_TOKEN").orNull)
+    includeProguardMapping.set(true)
+    autoUploadProguardMapping.set(true)
+    autoInstallation {
+        enabled.set(false)
+    }
+}
+
 dependencies {
     implementation(project(":part2:contracts"))
     implementation(project(":part2:reconciliation"))
@@ -130,6 +146,7 @@ dependencies {
     implementation(libs.firebase.firestore)
     implementation(libs.firebase.storage)
     implementation(libs.firebase.crashlytics)
+    implementation(libs.sentry.android)
     debugImplementation(libs.firebase.appcheck.debug)
     releaseImplementation(libs.firebase.appcheck.playintegrity)
 

@@ -113,16 +113,22 @@ class PhoneSmsScanner(
         var discardedCount = 0
 
         for (event in candidates) {
-            when (val outcome = eventProcessor.process(event)) {
-                is ProcessingOutcome.Accepted -> {
-                    if (outcome.isMerged) {
-                        mergedCount++
-                    } else {
-                        addedCount++
+            try {
+                when (val outcome = eventProcessor.process(event)) {
+                    is ProcessingOutcome.Accepted -> {
+                        if (outcome.isMerged) {
+                            mergedCount++
+                        } else {
+                            addedCount++
+                        }
                     }
+                    is ProcessingOutcome.NeedsReview -> needsReviewCount++
+                    is ProcessingOutcome.Discarded -> discardedCount++
                 }
-                is ProcessingOutcome.NeedsReview -> needsReviewCount++
-                is ProcessingOutcome.Discarded -> discardedCount++
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                discardedCount++
             }
         }
 

@@ -384,6 +384,55 @@ class Part2IntegrationBridgeTest {
         assertEquals(25_000L, cardDao.getAllCards().first().currentOutstandingMinor)
     }
 
+    @Test
+    fun repositoryAdapterGuardsForeignKeysWhenAccountIdIsCreditCardOrCategoryIsMissing() = runTest {
+        val accountDao = InMemoryAccountDao()
+        val cardDao = InMemoryCreditCardDao()
+        val categoryDao = InMemoryCategoryDao()
+        val txDao = InMemoryTransactionDao()
+        cardDao.upsertCard(
+            CreditCardEntity(
+                id = "cc_auto_4321",
+                issuer = "HDFC",
+                nickname = "HDFC ••4321",
+                maskedIdentifier = "4321",
+                creditLimitMinor = 0L,
+                currentOutstandingMinor = 0L,
+                currency = "INR",
+                balanceConfidence = com.moneflect.app.data.local.entity.BalanceConfidenceLevel.ESTIMATED,
+                lastUpdatedAt = fixedNow,
+                isArchived = false,
+                createdAt = fixedNow,
+                updatedAt = fixedNow,
+            ),
+        )
+        val adapter = Part2TransactionRepositoryAdapter(txDao, accountDao, cardDao, categoryDao)
+
+        adapter.upsert(
+            NormalizedTransaction(
+                id = "tx-fk-guard-1",
+                accountId = "cc_auto_4321",
+                amountMinor = 12_500L,
+                direction = TransactionDirection.DEBIT,
+                type = TransactionType.CREDIT_CARD_PURCHASE,
+                merchant = "Amazon",
+                description = "HDFC Credit Card xx4321",
+                maskedAccountSuffix = "4321",
+                categoryId = "cat_does_not_exist",
+                occurredAtEpochMillis = fixedNow,
+                primarySourceType = SourceType.NOTIFICATION,
+                createdAtEpochMillis = fixedNow,
+                updatedAtEpochMillis = fixedNow,
+            ),
+        )
+
+        val saved = txDao.getById("tx-fk-guard-1")
+        assertTrue(saved != null)
+        assertTrue(accountDao.getById(saved!!.accountId) != null)
+        assertEquals("cc_auto_4321", saved.creditCardId)
+        assertEquals(null, saved.categoryId)
+    }
+
     private fun createHarness(
         gmailMessages: List<GmailMessage> = emptyList(),
         safContent: String = "",

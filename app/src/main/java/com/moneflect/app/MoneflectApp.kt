@@ -12,6 +12,8 @@ import com.moneflect.backup.cloud.BackupScheduleConfig
 import com.moneflect.backup.cloud.BackupWorkScheduler
 import com.moneflect.backup.cloud.ScheduledBackupExecutor
 import com.moneflect.backup.cloud.ScheduledBackupWorker
+import io.sentry.SentryOptions
+import io.sentry.android.core.SentryAndroid
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -29,6 +31,7 @@ class MoneflectApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        initSentry()
         ScheduledBackupWorker.executorProvider = {
             ScheduledBackupExecutor { retention ->
                 container.part3Coordinator.runScheduledDeviceBackup(retention)
@@ -48,6 +51,35 @@ class MoneflectApp : Application() {
                         intervalHours = intervalHours,
                     ),
                 )
+            }
+        }
+    }
+
+    private fun initSentry() {
+        if (BuildConfig.SENTRY_DSN.isBlank()) return
+
+        SentryAndroid.init(this) { options ->
+            options.dsn = BuildConfig.SENTRY_DSN
+            options.environment = if (BuildConfig.DEBUG) "development" else "production"
+            options.release = "${BuildConfig.APPLICATION_ID}@${BuildConfig.VERSION_NAME}+${BuildConfig.VERSION_CODE}"
+            options.dataCollection.userInfo = false
+            options.tracesSampleRate = if (BuildConfig.DEBUG) 1.0 else 0.1
+            options.isEnableUserInteractionTracing = false
+            options.isAttachScreenshot = false
+            options.isAttachViewHierarchy = false
+            options.sessionReplay.sessionSampleRate = 0.0
+            options.sessionReplay.onErrorSampleRate = 0.0
+            options.logs.isEnabled = true
+
+            // Preserve exception types and stack frames while dropping potentially sensitive content.
+            options.beforeSend = SentryOptions.BeforeSendCallback { event, _ ->
+                event.message = null
+                event.user = null
+                event.request = null
+                event.breadcrumbs = emptyList()
+                event.tags?.clear()
+                event.exceptions?.forEach { exception -> exception.value = null }
+                event
             }
         }
     }

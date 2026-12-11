@@ -238,7 +238,7 @@ fun SettingsScreen(
                 }
                 .addOnFailureListener { err ->
                     viewModel.setSyncStatusMessage(
-                        err.message ?: "Unable to connect Gmail right now.",
+                        formatGoogleAuthError(err, "Unable to connect Gmail right now."),
                     )
                 }
         }
@@ -395,7 +395,7 @@ fun SettingsScreen(
                         }
                     }
                     .addOnFailureListener { err ->
-                        localCloudError = err.message ?: "Google sign-in failed."
+                        localCloudError = formatGoogleAuthError(err, "Google sign-in failed.")
                     }
             }
         },
@@ -2578,4 +2578,13 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+private fun formatGoogleAuthError(err: Throwable, fallback: String): String {
+    val raw = err.message.orEmpty()
+    return if (raw.contains("CONFIGURATION_NOT_FOUND", ignoreCase = true)) {
+        "Google Sign-In is not configured in Firebase Authentication yet."
+    } else {
+        raw.ifBlank { fallback }
+    }
 }

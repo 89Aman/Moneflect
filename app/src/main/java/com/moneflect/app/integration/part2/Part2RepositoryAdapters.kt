@@ -35,6 +35,7 @@ internal class Part2TransactionRepositoryAdapter(
     private val transactionDao: TransactionDao,
     private val accountDao: AccountDao,
     private val creditCardDao: CreditCardDao? = null,
+    private val categoryDao: CategoryDao? = null,
 ) : TransactionRepository {
 
     override suspend fun findById(id: String): NormalizedTransaction? =
@@ -76,7 +77,7 @@ internal class Part2TransactionRepositoryAdapter(
             now = now,
         )
 
-        val entity = transaction.toPart1Entity(
+        val rawEntity = transaction.toPart1Entity(
             resolvedAccountId = resolvedAccountId,
             existing = existing,
         ).let { mapped ->
@@ -86,6 +87,16 @@ internal class Part2TransactionRepositoryAdapter(
                 mapped
             }
         }
+        val safeCategoryId = rawEntity.categoryId?.takeIf { catId ->
+            categoryDao == null || categoryDao.getById(catId) != null
+        }
+        val safeCardId = rawEntity.creditCardId?.takeIf { cardId ->
+            creditCardDao == null || creditCardDao.getCardById(cardId) != null
+        }
+        val entity = rawEntity.copy(
+            categoryId = safeCategoryId,
+            creditCardId = safeCardId,
+        )
         transactionDao.upsert(entity)
 
         if (existing == null) {
@@ -110,10 +121,17 @@ internal class Part2TransactionRepositoryAdapter(
         now: Long,
     ): String {
         transaction.accountId?.takeIf { it.isNotBlank() }?.let { id ->
-            upgradeGenericAccountNameIfNeeded(accountDao.getById(id), bankName, now)
-            return id
+            val existingAccount = accountDao.getById(id)
+            if (existingAccount != null) {
+                upgradeGenericAccountNameIfNeeded(existingAccount, bankName, now)
+                return id
+            }
         }
-        existingAccountId?.takeIf { it.isNotBlank() }?.let { return it }
+        existingAccountId?.takeIf { it.isNotBlank() }?.let { id ->
+            if (accountDao.getById(id) != null) {
+                return id
+            }
+        }
 
         val allAccounts = accountDao.getAllAccounts()
         val suffix = transaction.maskedAccountSuffix

@@ -25,6 +25,7 @@ captures/
 .env.*
 !.env.example
 google-services.json
+client_secret*.json
 *.jks
 *.keystore
 *.key

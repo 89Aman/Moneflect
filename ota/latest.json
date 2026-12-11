@@ -1,12 +1,12 @@
 {
-  "versionCode": 8,
-  "versionName": "0.2.0",
-  "downloadUrl": "https://github.com/89Aman/Moneflect/releases/download/v0.2.0/app-release.apk",
-  "sha256Checksum": "d7eb5f1f3f934e52ce045288d9e409cb20e690a863e43412e517a0d8f8352096",
-  "sizeBytes": 14095190,
+  "versionCode": 9,
+  "versionName": "0.2.1",
+  "downloadUrl": "https://github.com/89Aman/Moneflect/releases/download/v0.2.1/app-release.apk",
+  "sha256Checksum": "37266538089f61637ca021426a5d0a6178856023ea9fc1c9f961a9aeecd7ee07",
+  "sizeBytes": 17876277,
   "minAndroidSdk": 26,
-  "releaseNotes": "Moneflect v0.2.0: First-run Welcome & Sign-In with guided permissions, deep 2,000-SMS & Gmail scanning with auto-discovered bank accounts & credit cards, live spent/paid/received balance updates, FlateDecode PDF & real bank CSV import, Play Integrity App Check, Ed25519-signed OTA updates, Backup Picker, and Cloud/Local data deletion.",
-  "publishedAtEpochMs": 1796956000000,
+  "releaseNotes": "Moneflect v0.2.1: Fixes refresh SQLiteConstraintException foreign-key crash on credit card & category IDs, isolates scan on Dispatchers.IO with per-SMS error handling, and adds clear Google Sign-In configuration error handling.",
+  "publishedAtEpochMs": 1796980000000,
   "mandatory": false,
-  "signatureBase64": "VFQs0Mo2vZjnyUFmHie9BImqXTRVPtPN8xDnTb/2XvMSscXOtT4sVo3uM6ivD0l2afxbAn4UxDvC2TQIUphdDA=="
+  "signatureBase64": "XAA4sVNJyR1PoH1Yc4PyRbPSi0ugHANYG1R+slzGXlMh/Uy4umK2myn3SNvp/s7kNLUt5VAdnESq0H13NXxgCQ=="
 }

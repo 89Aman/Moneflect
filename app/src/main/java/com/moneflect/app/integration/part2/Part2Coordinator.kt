@@ -103,7 +103,7 @@ class Part2Coordinator(
 
     private val clock = ClockProvider { clockMs() }
 
-    private val txRepo = Part2TransactionRepositoryAdapter(transactionDao, accountDao, creditCardDao)
+    private val txRepo = Part2TransactionRepositoryAdapter(transactionDao, accountDao, creditCardDao, categoryDao)
     private val sourceRepo = Part2TransactionSourceRepositoryAdapter(transactionDao)
     private val ruleRepo = Part2MerchantRuleRepositoryAdapter(merchantRuleDao)
     private val categoryRepo = Part2CategoryRepositoryAdapter(categoryDao, clockMs)
@@ -219,12 +219,12 @@ class Part2Coordinator(
     fun hasGmailAccessToken(): Boolean =
         !(gmailApiClient as? GmailRestApiClient)?.accessToken.isNullOrBlank()
 
-    suspend fun refreshSources() {
+    suspend fun refreshSources() = withContext(Dispatchers.IO) {
         _sourceSnapshots.value = sourceSettingsManager.getAllSourceStatuses()
         _allowedBankingPackages.value = sourceSettingsManager.getAllowedBankingApps()
     }
 
-    suspend fun runFullScanNow(): String {
+    suspend fun runFullScanNow(): String = withContext(Dispatchers.IO) {
         detectAndImportPersistentModelIfNeeded()
         refreshSources()
 
@@ -257,7 +257,7 @@ class Part2Coordinator(
 
         refreshSources()
         _lastSyncMessage.value = summary
-        return summary
+        summary
     }
 
     suspend fun setSourceEnabled(
