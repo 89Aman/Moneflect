@@ -1,5 +1,6 @@
 from google.adk.agents import Agent
 from google.adk.tools import google_search
+from google.genai import types
 
 SYSTEM_INSTRUCTION = """You are Moneflect's financial assistant. You receive a sanitized JSON snapshot of a user's accounts, cards, bills, categories, learned merchant rules, and recent transactions.
 
@@ -9,8 +10,11 @@ Only propose actions from this set: UPSERT_RULE, UPDATE_TRANSACTION, DELETE_TRAN
 
 root_agent = Agent(
     name="moneflect_assistant",
-    model="gemini-2.5-flash",
+    model="gemini-3.5-flash-lite",
     description="Answers Moneflect questions and proposes local ledger actions.",
     instruction=SYSTEM_INSTRUCTION,
     tools=[google_search],
+    generate_content_config=types.GenerateContentConfig(
+        thinking_config=types.ThinkingConfig(thinking_level="MEDIUM"),
+    ),
 )
