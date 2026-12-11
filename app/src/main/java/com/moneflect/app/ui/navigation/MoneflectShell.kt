@@ -9,7 +9,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -132,6 +131,13 @@ fun MoneflectShell(
                 },
                 actions = {
                     if (!isSubRoute) {
+                        IconButton(onClick = openAssistant) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Chat,
+                                contentDescription = "AI Chat",
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                         IconButton(onClick = openSettings) {
                             Icon(
                                 imageVector = Icons.Outlined.Settings,
@@ -146,20 +152,6 @@ fun MoneflectShell(
                     scrolledContainerColor = MaterialTheme.colorScheme.surface,
                 ),
             )
-        },
-        floatingActionButton = {
-            if (!isSubRoute) {
-                FloatingActionButton(
-                    onClick = openAssistant,
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.Chat,
-                        contentDescription = "AI Chat",
-                    )
-                }
-            }
         },
         bottomBar = {
             if (!isSubRoute) {

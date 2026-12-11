@@ -1,9 +1,13 @@
 package com.moneflect.app.ai
 
-import com.moneflect.app.data.local.dao.CreditCardDao
+import com.moneflect.app.data.local.dao.AccountDao
+import com.moneflect.app.data.local.dao.BudgetDao
 import com.moneflect.app.data.local.dao.CategoryDao
+import com.moneflect.app.data.local.dao.CreditCardDao
 import com.moneflect.app.data.local.dao.MerchantRuleDao
 import com.moneflect.app.data.local.dao.TransactionDao
+import com.moneflect.app.data.local.entity.BudgetEntity
+import com.moneflect.app.data.local.entity.CardStatementStatuses
 import com.moneflect.app.data.local.entity.CategorizationStates
 import com.moneflect.app.data.local.entity.CategoryEntity
 import com.moneflect.app.data.local.entity.MerchantRuleEntity
@@ -11,6 +15,10 @@ import com.moneflect.app.data.local.entity.TransactionTypes
 import com.moneflect.app.integration.part2.MerchantWebLookupTool
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -24,15 +32,23 @@ data class AssistantChatMessage(
 )
 
 /**
- * Tool-calling assistant that edits transactions, learns persistent merchant rules,
- * queries credit card bills, and looks up unknown brands online.
+ * Full-ledger tool-calling assistant.
+ *
+ * Uses the configured Google ADK Cloud Run service when authenticated and reachable,
+ * and falls back seamlessly to deterministic on-device tools. All mutations execute
+ * locally against encrypted Room DAOs in real time.
  */
 class AssistantToolAgent(
     private val transactionDao: TransactionDao,
     private val creditCardDao: CreditCardDao,
     private val categoryDao: CategoryDao,
     private val merchantRuleDao: MerchantRuleDao,
+    private val accountDao: AccountDao? = null,
+    private val budgetDao: BudgetDao? = null,
     private val webLookupTool: MerchantWebLookupTool = MerchantWebLookupTool(),
+    private val remoteAdkClient: RemoteAdkAgentClient? = null,
+    private val adkEndpointProvider: suspend () -> String = { RemoteAdkAgentClient.DEFAULT_CLOUD_RUN_URL },
+    private val adkBearerTokenProvider: suspend () -> String? = { null },
     private val clockMs: () -> Long = System::currentTimeMillis,
 ) {
     suspend fun handlePrompt(prompt: String): AssistantChatMessage = withContext(Dispatchers.IO) {
@@ -40,8 +56,34 @@ class AssistantToolAgent(
         if (trimmed.isEmpty()) {
             return@withContext AssistantChatMessage(
                 isUser = false,
-                text = "Ask me to recategorize a transaction, learn a rule, look up a brand online, or check your credit card bills.",
+                text = "Ask me to edit transactions, learn a rule, set a budget, look up a brand online, or check credit card bills.",
             )
+        }
+
+        // Try remote ADK agent first when client + endpoint + Google ID token are available
+        val endpoint = runCatching { adkEndpointProvider() }.getOrDefault("")
+        val bearer = runCatching { adkBearerTokenProvider() }.getOrNull()
+        if (remoteAdkClient != null && endpoint.isNotBlank() && !bearer.isNullOrBlank()) {
+            val snapshot = buildSanitizedContextSnapshot()
+            val adkReply = remoteAdkClient.query(
+                endpointUrl = endpoint,
+                prompt = trimmed,
+                contextJson = snapshot,
+                bearerToken = bearer,
+            )
+            if (adkReply != null) {
+                val appliedCount = executeAdkActions(adkReply.actions)
+                val summary = if (appliedCount > 0) {
+                    "Applied $appliedCount local ledger update${if (appliedCount == 1) "" else "s"}"
+                } else {
+                    "ADK Cloud Run"
+                }
+                return@withContext AssistantChatMessage(
+                    isUser = false,
+                    text = adkReply.reply.ifBlank { "Done." },
+                    actionSummary = summary,
+                )
+            }
         }
 
         val lower = trimmed.lowercase()
@@ -53,7 +95,12 @@ class AssistantToolAgent(
             return@withContext buildCreditCardBillsReply()
         }
 
-        // 2. Online brand lookup
+        // 2. Budget creation / update
+        if (lower.contains("budget") && budgetDao != null) {
+            handleBudgetPrompt(trimmed)?.let { return@withContext it }
+        }
+
+        // 3. Online brand lookup
         if (lower.startsWith("what is ") || lower.startsWith("search ") || lower.startsWith("look up ") ||
             lower.startsWith("lookup ") || lower.contains("search online") || lower.contains("who is ")
         ) {
@@ -63,7 +110,7 @@ class AssistantToolAgent(
             return@withContext handleBrandLookup(brandQuery)
         }
 
-        // 3. Self-transfer or category rule learning / transaction update
+        // 4. Self-transfer or category rule learning / transaction update
         if (lower.contains("self transfer") || lower.contains("mother") || lower.contains("father") ||
             lower.contains("mark ") || lower.contains("recategorize") || lower.contains("category") ||
             lower.contains("->") || lower.contains("=") || lower.contains("change ")
@@ -71,7 +118,7 @@ class AssistantToolAgent(
             return@withContext handleRuleAndRecategorize(trimmed)
         }
 
-        // 4. Fallback: search transactions or look up brand
+        // 5. Fallback: search transactions
         val active = transactionDao.getAllActive()
         val matches = active.filter {
             it.merchantOrDescription.contains(trimmed, ignoreCase = true) ||
@@ -87,7 +134,220 @@ class AssistantToolAgent(
 
         AssistantChatMessage(
             isUser = false,
-            text = "Try:\n• \"Self transfer from my mother account -> Self Transfer\"\n• \"What is Rebel Foods?\"\n• \"Show my credit card bills\"",
+            text = "Try:\n• \"Self transfer from my mother account -> Self Transfer\"\n• \"What is Rebel Foods?\"\n• \"Set Food budget to 8000\"\n• \"Show my credit card bills\"",
+        )
+    }
+
+    private suspend fun buildSanitizedContextSnapshot(): JsonObject {
+        val accounts = accountDao?.getAllAccounts()?.filter { !it.isArchived }.orEmpty()
+        val cards = creditCardDao.getAllCards().filter { !it.isArchived }
+        val bills = creditCardDao.getAllStatements()
+        val categories = categoryDao.getAll()
+        val rules = merchantRuleDao.getAll()
+        val recentTxs = transactionDao.getAllActive().take(30)
+
+        return buildJsonObject {
+            put("currency", "INR")
+            put("accounts", buildJsonArray {
+                accounts.forEach { acc ->
+                    add(buildJsonObject {
+                        put("id", acc.id)
+                        put("nickname", acc.nickname)
+                        put("bank", acc.bankOrProvider)
+                        put("balanceMinor", acc.confirmedBalanceMinor ?: acc.calculatedBalanceMinor)
+                    })
+                }
+            })
+            put("creditCards", buildJsonArray {
+                cards.forEach { card ->
+                    add(buildJsonObject {
+                        put("id", card.id)
+                        put("nickname", card.nickname)
+                        put("issuer", card.issuer)
+                        put("outstandingMinor", card.currentOutstandingMinor)
+                    })
+                }
+            })
+            put("upcomingBills", buildJsonArray {
+                bills.take(10).forEach { stmt ->
+                    add(buildJsonObject {
+                        put("statementId", stmt.id)
+                        put("cardId", stmt.creditCardId)
+                        put("balanceMinor", stmt.statementBalanceMinor)
+                        put("minDueMinor", stmt.minimumDueMinor)
+                        put("paidMinor", stmt.paidAmountMinor)
+                        put("dueDateEpochMs", stmt.dueDate)
+                        put("status", stmt.status)
+                    })
+                }
+            })
+            put("categories", buildJsonArray {
+                categories.forEach { cat ->
+                    add(buildJsonObject {
+                        put("id", cat.id)
+                        put("name", cat.name)
+                    })
+                }
+            })
+            put("rules", buildJsonArray {
+                rules.take(40).forEach { r ->
+                    add(buildJsonObject {
+                        put("pattern", r.merchantPattern)
+                        put("categoryId", r.categoryId)
+                        r.defaultTransactionType?.let { put("defaultTransactionType", it) }
+                    })
+                }
+            })
+            put("recentTransactions", buildJsonArray {
+                recentTxs.forEach { tx ->
+                    add(buildJsonObject {
+                        put("id", tx.id)
+                        put("merchant", tx.merchantOrDescription)
+                        put("amountMinor", tx.amountMinor)
+                        put("direction", tx.direction)
+                        put("type", tx.transactionType)
+                        tx.categoryId?.let { put("categoryId", it) }
+                        put("dateEpochMs", tx.transactionDate)
+                    })
+                }
+            })
+        }
+    }
+
+    private suspend fun executeAdkActions(actions: List<AdkProposedAction>): Int {
+        var applied = 0
+        val now = clockMs()
+        for (action in actions) {
+            when (action.type) {
+                "UPSERT_RULE" -> {
+                    val pattern = action.pattern?.trim()?.lowercase()?.takeIf { it.isNotBlank() } ?: continue
+                    val cat = resolveOrCreateCategory(action.categoryId, action.categoryName)
+                    val markTransfer = action.transactionType == TransactionTypes.INTERNAL_TRANSFER
+                    if (action.applyToExisting) {
+                        applyPatternRuleAndUpdateTransactions(pattern, cat.id, markTransfer, now)
+                    } else {
+                        merchantRuleDao.upsert(
+                            MerchantRuleEntity(
+                                id = "rule_${pattern.hashCode().toUInt()}",
+                                merchantPattern = pattern,
+                                categoryId = cat.id,
+                                defaultTransactionType = action.transactionType,
+                                isUserApproved = true,
+                                priority = 10,
+                                createdAt = now,
+                                updatedAt = now,
+                            ),
+                        )
+                    }
+                    applied++
+                }
+                "UPDATE_TRANSACTION" -> {
+                    val txId = action.transactionId ?: continue
+                    val existing = transactionDao.getById(txId) ?: continue
+                    val resolvedCatId = if (action.categoryId != null || action.categoryName != null) {
+                        resolveOrCreateCategory(action.categoryId, action.categoryName).id
+                    } else {
+                        existing.categoryId
+                    }
+                    transactionDao.upsert(
+                        existing.copy(
+                            categoryId = resolvedCatId,
+                            transactionType = action.transactionType ?: existing.transactionType,
+                            merchantOrDescription = action.merchant ?: existing.merchantOrDescription,
+                            notes = action.notes ?: existing.notes,
+                            categorizationState = CategorizationStates.USER_CONFIRMED,
+                            updatedAt = now,
+                        ),
+                    )
+                    applied++
+                }
+                "DELETE_TRANSACTION" -> {
+                    val txId = action.transactionId ?: continue
+                    transactionDao.softDelete(txId, now)
+                    applied++
+                }
+                "RENAME_ACCOUNT" -> {
+                    val accId = action.accountId ?: continue
+                    val existing = accountDao?.getById(accId) ?: continue
+                    accountDao.upsert(
+                        existing.copy(
+                            nickname = action.nickname ?: existing.nickname,
+                            bankOrProvider = action.bankOrProvider ?: existing.bankOrProvider,
+                            updatedAt = now,
+                        ),
+                    )
+                    applied++
+                }
+                "MARK_BILL_PAID" -> {
+                    val stmtId = action.statementId ?: continue
+                    val stmt = creditCardDao.getStatementById(stmtId) ?: continue
+                    val paid = action.paidAmountMinor ?: stmt.statementBalanceMinor
+                    val status = if (paid >= stmt.statementBalanceMinor) CardStatementStatuses.PAID else CardStatementStatuses.PARTIALLY_PAID
+                    creditCardDao.updateStatementPaymentProgress(stmtId, paid, status, now)
+                    applied++
+                }
+                "UPSERT_BUDGET" -> {
+                    val dao = budgetDao ?: continue
+                    val limitMinor = action.monthlyLimitMinor ?: continue
+                    val cat = resolveOrCreateCategory(action.categoryId, action.categoryName)
+                    val month = action.effectiveMonth ?: currentMonthString(now)
+                    val existing = dao.getAll().firstOrNull { it.categoryId == cat.id && it.effectiveMonth == month }
+                    dao.upsert(
+                        BudgetEntity(
+                            id = existing?.id ?: "budget_${cat.id}_$month",
+                            categoryId = cat.id,
+                            monthlyLimitMinor = limitMinor,
+                            effectiveMonth = month,
+                            createdAt = existing?.createdAt ?: now,
+                            updatedAt = now,
+                        ),
+                    )
+                    applied++
+                }
+                "LOOKUP_BRAND" -> {
+                    val brand = action.brand ?: continue
+                    val lookup = webLookupTool.lookupBrand(brand) ?: continue
+                    val cat = resolveOrCreateCategory(lookup.suggestedCategoryId, lookup.suggestedCategoryName)
+                    applyPatternRuleAndUpdateTransactions(lookup.queryBrand, cat.id, false, now)
+                    applied++
+                }
+            }
+        }
+        return applied
+    }
+
+    private suspend fun handleBudgetPrompt(prompt: String): AssistantChatMessage? {
+        val dao = budgetDao ?: return null
+        val amountMatch = Regex("""(\d+(?:\.\d{1,2})?)""").find(prompt) ?: return null
+        val major = amountMatch.groupValues[1].toDoubleOrNull() ?: return null
+        val limitMinor = (major * 100).toLong()
+        if (limitMinor <= 0L) return null
+
+        val categories = categoryDao.getAll()
+        val matchedCategory = categories.firstOrNull { prompt.contains(it.name, ignoreCase = true) }
+            ?: categories.firstOrNull {
+                val firstWord = it.name.substringBefore(" ").lowercase()
+                firstWord.length >= 3 && prompt.contains(firstWord, ignoreCase = true)
+            }
+            ?: ensureCategory("cat_food", "Food & Dining")
+
+        val now = clockMs()
+        val month = currentMonthString(now)
+        val existing = dao.getAll().firstOrNull { it.categoryId == matchedCategory.id && it.effectiveMonth == month }
+        dao.upsert(
+            BudgetEntity(
+                id = existing?.id ?: "budget_${matchedCategory.id}_$month",
+                categoryId = matchedCategory.id,
+                monthlyLimitMinor = limitMinor,
+                effectiveMonth = month,
+                createdAt = existing?.createdAt ?: now,
+                updatedAt = now,
+            ),
+        )
+        return AssistantChatMessage(
+            isUser = false,
+            text = "Set ${matchedCategory.name} budget for $month to ₹${formatMinor(limitMinor)}.",
+            actionSummary = "Saved budget: ${matchedCategory.name} = ₹${formatMinor(limitMinor)}",
         )
     }
 
@@ -169,12 +429,7 @@ class AssistantToolAgent(
             ensureCategory("cat_self_transfer", "Self Transfer")
         } else {
             val targetCatName = extractTargetCategory(prompt)
-            val allCats = categoryDao.getAll()
-            allCats.firstOrNull { it.name.equals(targetCatName, ignoreCase = true) || it.name.contains(targetCatName, ignoreCase = true) }
-                ?: ensureCategory(
-                    id = "cat_${targetCatName.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_')}",
-                    name = targetCatName.replaceFirstChar { it.uppercase() },
-                )
+            resolveOrCreateCategory(null, targetCatName)
         }
 
         val updatedCount = applyPatternRuleAndUpdateTransactions(
@@ -230,6 +485,21 @@ class AssistantToolAgent(
         return updated
     }
 
+    private suspend fun resolveOrCreateCategory(id: String?, name: String?): CategoryEntity {
+        val all = categoryDao.getAll()
+        if (!id.isNullOrBlank()) {
+            all.firstOrNull { it.id == id }?.let { return it }
+        }
+        val cleanName = name?.trim()?.takeIf { it.isNotBlank() } ?: "Other"
+        all.firstOrNull {
+            it.name.equals(cleanName, ignoreCase = true) || it.name.contains(cleanName, ignoreCase = true)
+        }?.let { return it }
+
+        val targetId = id?.takeIf { it.isNotBlank() }
+            ?: "cat_${cleanName.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_')}"
+        return ensureCategory(targetId, cleanName.replaceFirstChar { it.uppercase() })
+    }
+
     private suspend fun ensureCategory(id: String, name: String): CategoryEntity {
         val existing = categoryDao.getAll().firstOrNull {
             it.id == id || it.name.equals(name, ignoreCase = true)
@@ -272,6 +542,9 @@ class AssistantToolAgent(
             .trim()
         return afterArrow.ifBlank { "Other" }
     }
+
+    private fun currentMonthString(epochMs: Long): String =
+        SimpleDateFormat("yyyy-MM", Locale.US).format(Date(epochMs))
 
     private fun formatMinor(minor: Long): String {
         val major = minor / 100

@@ -435,6 +435,9 @@ class SettingsViewModel(
     fun signInWithGoogleIdToken(idToken: String) {
         val coordinator = part3Coordinator ?: return
         viewModelScope.launch {
+            if (idToken.isNotBlank()) {
+                settingsRepository.setString("google_oauth_id_token", idToken, recordAudit = false)
+            }
             coordinator.signInWithGoogleIdToken(idToken)
         }
     }

@@ -143,4 +143,71 @@ class AssistantToolAgentTest {
         assertTrue(reply.text.contains("HDFC Millennia"))
         assertTrue(reply.text.contains("1500"))
     }
+
+    @Test
+    fun executesAdkActionsAgainstLocalRoomDaosInRealTime() = runTest {
+        val txDao = FakeTransactionDao()
+        val cardDao = FakeCreditCardDao()
+        val catDao = FakeCategoryDao()
+        val ruleDao = FakeMerchantRuleDao()
+        val accountDao = com.moneflect.app.data.FakeAccountDao()
+        val budgetDao = com.moneflect.app.data.FakeBudgetDao()
+
+        accountDao.upsert(
+            com.moneflect.app.data.local.entity.AccountEntity(
+                id = "acc-1",
+                nickname = "Bank ••1234",
+                bankOrProvider = "Auto-discovered",
+                accountType = com.moneflect.app.data.local.entity.AccountTypes.BANK_SAVINGS,
+                openingBalanceEffectiveAt = fixedNow,
+                createdAt = fixedNow,
+                updatedAt = fixedNow,
+            ),
+        )
+        txDao.upsert(
+            TransactionEntity(
+                id = "tx-del-1",
+                accountId = "acc-1",
+                transactionType = TransactionTypes.EXPENSE,
+                direction = "DEBIT",
+                amountMinor = 5_000L,
+                merchantOrDescription = "Duplicate Entry",
+                transactionDate = fixedNow,
+                createdAt = fixedNow,
+                updatedAt = fixedNow,
+            ),
+        )
+
+        val adkClient = RemoteAdkAgentClient { _, _, _ ->
+            """
+            {
+              "reply": "Renamed your account, deleted the duplicate transaction, and set your Food budget.",
+              "actions": [
+                { "type": "RENAME_ACCOUNT", "accountId": "acc-1", "nickname": "HDFC Salary", "bankOrProvider": "HDFC" },
+                { "type": "DELETE_TRANSACTION", "transactionId": "tx-del-1" },
+                { "type": "UPSERT_BUDGET", "categoryId": "cat_food", "monthlyLimitMinor": 800000, "effectiveMonth": "2026-12" }
+              ]
+            }
+            """.trimIndent()
+        }
+
+        val agent = AssistantToolAgent(
+            transactionDao = txDao,
+            creditCardDao = cardDao,
+            categoryDao = catDao,
+            merchantRuleDao = ruleDao,
+            accountDao = accountDao,
+            budgetDao = budgetDao,
+            remoteAdkClient = adkClient,
+            adkEndpointProvider = { "https://moneflect-adk-jyojckuuea-el.a.run.app" },
+            adkBearerTokenProvider = { "fake-google-id-token" },
+            clockMs = { fixedNow },
+        )
+
+        val reply = agent.handlePrompt("Clean up duplicate and rename my HDFC account")
+        assertTrue(reply.actionSummary?.contains("3") == true)
+        assertEquals("HDFC Salary", accountDao.getById("acc-1")?.nickname)
+        assertEquals(true, txDao.getById("tx-del-1")?.isDeleted)
+        assertEquals(800_000L, budgetDao.getAll().firstOrNull()?.monthlyLimitMinor)
+    }
 }

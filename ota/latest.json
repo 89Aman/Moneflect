@@ -1,12 +1,12 @@
 {
-  "versionCode": 10,
-  "versionName": "0.2.2",
-  "downloadUrl": "https://github.com/89Aman/Moneflect/releases/download/v0.2.2/app-release.apk",
-  "sha256Checksum": "d3dee207f0e94fa81af60afab59fcc42257598bd7ac78b05969c69ff73bdbfca",
-  "sizeBytes": 17909361,
+  "versionCode": 11,
+  "versionName": "0.2.3",
+  "downloadUrl": "https://github.com/89Aman/Moneflect/releases/download/v0.2.3/app-release.apk",
+  "sha256Checksum": "7ad03296432070809741170e991a8e403fbb6339cb105dafbd7aeb5c21aea782",
+  "sizeBytes": 17925821,
   "minAndroidSdk": 26,
-  "releaseNotes": "Moneflect v0.2.2: Floating AI Assistant with online brand lookup & rule learning, @Upsert fix for account edit FK crash, removed Opening Balance, smart card vs bank account separation, 10x faster non-duplicate SMS scan with onboarding scope, zero tab/back transitions, and Firebase SHA registration for Google Sign-In.",
-  "publishedAtEpochMs": 1797005000000,
+  "releaseNotes": "Moneflect v0.2.3: Non-overlapping TopAppBar AI Chat button, polished chat UI, full-ledger real-time control, automatic rule learning on Activity edits, and Google ADK Cloud Run agent integration using Google Sign-In ID tokens.",
+  "publishedAtEpochMs": 1797015000000,
   "mandatory": false,
-  "signatureBase64": "xNW1at5mCUaQsGJz/jmLvKOrGbJaMG9LoNti0muB8P3B4dwjZSUl5488fRl6KR7HF9/fz+jcHnG96yav/1+uDw=="
+  "signatureBase64": "RljO7RqNf2apCk/GYegKvGcSDj8iVCZU5B7C/n8F7sSgUeFQ3txo0rxECaxGtesJoSMVS1kstzbMxnKMNaGsAA=="
 }

@@ -311,8 +311,17 @@ class ActivityViewModel(
                         updated = updated,
                         reason = draft.auditReason.trim().takeIf { it.isNotEmpty() },
                     )
+                    val targetCategoryId = draft.categoryId
+                    if (targetCategoryId != null && targetCategoryId != existing.categoryId) {
+                        transactionRepository.overrideCategory(
+                            transactionId = updated.id,
+                            newCategoryId = targetCategoryId,
+                            rememberMerchantRule = true,
+                            reason = "Auto-learned from Activity edit",
+                        )
+                    }
                     editorDraftFlow.value = null
-                    feedbackFlow.value = "Transaction updated"
+                    feedbackFlow.value = "Transaction updated & rule learned"
                 }
             }.onFailure { err ->
                 feedbackFlow.value = err.message ?: "Could not save transaction."
@@ -323,7 +332,7 @@ class ActivityViewModel(
     fun confirmTransactionCategory(
         transactionId: String,
         categoryId: String,
-        rememberMerchantRule: Boolean = false,
+        rememberMerchantRule: Boolean = true,
     ) {
         viewModelScope.launch {
             runCatching {

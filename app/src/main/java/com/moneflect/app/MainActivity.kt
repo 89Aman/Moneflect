@@ -222,6 +222,11 @@ class MainActivity : FragmentActivity() {
                                 onGoogleIdTokenReceived = { idToken ->
                                     scope.launch {
                                         if (!idToken.isNullOrBlank()) {
+                                            settingsRepository.setString(
+                                                "google_oauth_id_token",
+                                                idToken,
+                                                recordAudit = false,
+                                            )
                                             container.part3Coordinator.signInWithGoogleIdToken(idToken)
                                         } else {
                                             container.part3Coordinator.refreshStatus()
@@ -335,12 +340,26 @@ class MainActivity : FragmentActivity() {
                                     InsightsScreen(viewModel = insightsViewModel)
                                 },
                                 assistantContent = {
-                                    val assistantAgent = remember(container) {
+                                    val adkClient = remember { com.moneflect.app.ai.RemoteAdkAgentClient() }
+                                    val assistantAgent = remember(container, settingsRepository) {
                                         com.moneflect.app.ai.AssistantToolAgent(
                                             transactionDao = container.database.transactionDao(),
                                             creditCardDao = container.database.creditCardDao(),
                                             categoryDao = container.database.categoryDao(),
                                             merchantRuleDao = container.database.merchantRuleDao(),
+                                            accountDao = container.database.accountDao(),
+                                            budgetDao = container.database.budgetDao(),
+                                            remoteAdkClient = adkClient,
+                                            adkEndpointProvider = {
+                                                settingsRepository.getSetting("ai_agent_endpoint_url")
+                                                    ?.takeIf { it.isNotBlank() }
+                                                    ?: com.moneflect.app.ai.RemoteAdkAgentClient.DEFAULT_CLOUD_RUN_URL
+                                            },
+                                            adkBearerTokenProvider = {
+                                                settingsRepository.getSetting("ai_agent_api_key")
+                                                    ?.takeIf { it.isNotBlank() }
+                                                    ?: settingsRepository.getSetting("google_oauth_id_token")
+                                            },
                                         )
                                     }
                                     com.moneflect.app.ui.screens.assistant.AssistantChatScreen(
