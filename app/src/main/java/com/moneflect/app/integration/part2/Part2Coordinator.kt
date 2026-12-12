@@ -256,11 +256,29 @@ class Part2Coordinator(
     val aiWifiOnly: StateFlow<Boolean> = modelArtifactManager.wifiOnlyEnabled
 
     fun setGmailAccessToken(token: String?) {
-        (gmailApiClient as? GmailRestApiClient)?.accessToken = token?.trim()?.takeIf { it.isNotEmpty() }
+        val cleaned = token?.trim()?.takeIf { it.isNotEmpty() }
+        (gmailApiClient as? GmailRestApiClient)?.accessToken = cleaned
+        runBlocking {
+            if (cleaned != null) {
+                settingsRepoRef.setSetting("gmail_oauth_access_token", cleaned, recordAudit = false)
+            } else {
+                settingsRepoRef.setSetting("gmail_oauth_access_token", "", recordAudit = false)
+            }
+        }
     }
 
-    fun hasGmailAccessToken(): Boolean =
-        !(gmailApiClient as? GmailRestApiClient)?.accessToken.isNullOrBlank()
+    fun hasGmailAccessToken(): Boolean {
+        val client = gmailApiClient as? GmailRestApiClient ?: return false
+        if (client.accessToken.isNullOrBlank()) {
+            val saved = runBlocking { settingsRepoRef.getSetting("gmail_oauth_access_token") }
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+            if (saved != null) {
+                client.accessToken = saved
+            }
+        }
+        return !client.accessToken.isNullOrBlank()
+    }
 
     suspend fun refreshSources() = withContext(Dispatchers.IO) {
         _sourceSnapshots.value = sourceSettingsManager.getAllSourceStatuses()

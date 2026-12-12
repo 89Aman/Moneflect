@@ -1,7 +1,6 @@
 package com.moneflect.app.ui.screens.assistant
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,11 +14,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -54,7 +51,7 @@ fun AssistantChatScreen(
         mutableStateListOf(
             AssistantChatMessage(
                 isUser = false,
-                text = "Ask me to edit transactions, teach rules (e.g. mother account -> Self Transfer), look up unknown brands online, update budgets, or check credit card bills.",
+                text = "Hey! I'm here to help with your money. Tell me what you'd like to fix, categorize, or check.",
             ),
         )
     }
@@ -89,26 +86,6 @@ fun AssistantChatScreen(
             .fillMaxSize()
             .imePadding(),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            listOf(
-                "Show my credit card bills",
-                "What is Rebel Foods?",
-                "Self transfer from mother account -> Self Transfer",
-                "Set Food budget to 8000",
-            ).forEach { suggestion ->
-                AssistChip(
-                    onClick = { sendPrompt(suggestion) },
-                    label = { Text(suggestion, style = MaterialTheme.typography.labelMedium) },
-                )
-            }
-        }
-
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -211,7 +188,7 @@ fun AssistantChatScreen(
                 OutlinedTextField(
                     value = input,
                     onValueChange = { input = it },
-                    placeholder = { Text("Ask AI to edit, learn rule, or check bills...") },
+                    placeholder = { Text("Message Moneflect AI...") },
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.weight(1f),
                     singleLine = true,

@@ -141,7 +141,14 @@ class AssistantToolAgent(
             return handleRuleAndRecategorize(trimmed)
         }
 
-        // 5. Fallback: search transactions
+        // 5. Correct transaction amount in natural language
+        if ((lower.contains("amount") || lower.contains("value") || lower.contains("rupees") || lower.contains("rs") || lower.contains("₹") || lower.contains("fix") || lower.contains("correct")) &&
+            Regex("""\d+(?:\.\d{1,2})?""").containsMatchIn(trimmed)
+        ) {
+            handleAmountCorrectionPrompt(trimmed)?.let { return it }
+        }
+
+        // 6. Fallback: search transactions
         val active = transactionDao.getAllActive()
         val matches = active.filter {
             it.merchantOrDescription.contains(trimmed, ignoreCase = true) ||
@@ -151,13 +158,13 @@ class AssistantToolAgent(
             val totalMinor = matches.sumOf { it.amountMinor }
             return AssistantChatMessage(
                 isUser = false,
-                text = "Found ${matches.size} transactions matching \"$trimmed\" totaling ₹${formatMinor(totalMinor)}. You can tell me a category to recategorize and learn a rule.",
+                text = "I found ${matches.size} transactions matching \"$trimmed\" totaling ₹${formatMinor(totalMinor)}. Let me know if you'd like to recategorize them or fix an amount.",
             )
         }
 
         return AssistantChatMessage(
             isUser = false,
-            text = "Try:\n• \"Self transfer from my mother account -> Self Transfer\"\n• \"What is Rebel Foods?\"\n• \"Set Food budget to 8000\"\n• \"Show my credit card bills\"",
+            text = "I'm not sure what you'd like to change yet—tell me which transaction, category, or card bill you want me to update.",
         )
     }
 
@@ -272,8 +279,12 @@ class AssistantToolAgent(
                     } else {
                         existing.categoryId
                     }
+                    val safeAmount = action.amountMinor?.takeIf { it > 0L } ?: existing.amountMinor
+                    val safeDirection = action.direction?.takeIf { it == "DEBIT" || it == "CREDIT" } ?: existing.direction
                     transactionDao.upsert(
                         existing.copy(
+                            amountMinor = safeAmount,
+                            direction = safeDirection,
                             categoryId = resolvedCatId,
                             transactionType = action.transactionType ?: existing.transactionType,
                             merchantOrDescription = action.merchant ?: existing.merchantOrDescription,
@@ -337,6 +348,34 @@ class AssistantToolAgent(
             }
         }
         return applied
+    }
+
+    private suspend fun handleAmountCorrectionPrompt(prompt: String): AssistantChatMessage? {
+        val amountMatch = Regex("""(\d+(?:\.\d{1,2})?)""").findAll(prompt).lastOrNull() ?: return null
+        val major = amountMatch.groupValues[1].toDoubleOrNull() ?: return null
+        val newAmountMinor = (major * 100).toLong()
+        if (newAmountMinor <= 0L) return null
+
+        val active = transactionDao.getAllActive()
+        if (active.isEmpty()) return null
+        val target = active.firstOrNull { tx ->
+            val token = tx.merchantOrDescription.trim().split(" ").firstOrNull().orEmpty()
+            token.length >= 3 && prompt.contains(token, ignoreCase = true)
+        } ?: active.first()
+
+        val now = clockMs()
+        transactionDao.upsert(
+            target.copy(
+                amountMinor = newAmountMinor,
+                categorizationState = CategorizationStates.USER_CONFIRMED,
+                updatedAt = now,
+            ),
+        )
+        return AssistantChatMessage(
+            isUser = false,
+            text = "Done! Updated ${target.merchantOrDescription} to ₹${formatMinor(newAmountMinor)}.",
+            actionSummary = "Updated ${target.merchantOrDescription} -> ₹${formatMinor(newAmountMinor)}",
+        )
     }
 
     private suspend fun handleBudgetPrompt(prompt: String): AssistantChatMessage? {

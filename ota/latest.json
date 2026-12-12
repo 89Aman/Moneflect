@@ -1,12 +1,12 @@
 {
-  "versionCode": 12,
-  "versionName": "0.2.4",
-  "downloadUrl": "https://github.com/89Aman/Moneflect/releases/download/v0.2.4/app-release.apk",
-  "sha256Checksum": "b9ae5a348bf40bbe7ed8c77931a384e75106c4e048f1c9560ff9b481e9589847",
+  "versionCode": 13,
+  "versionName": "0.2.5",
+  "downloadUrl": "https://github.com/89Aman/Moneflect/releases/download/v0.2.5/app-release.apk",
+  "sha256Checksum": "ea2f81f4c4f8da4523d3745a58d8046e161f9a5ff1b8adfbe75eecb7e3078c87",
   "sizeBytes": 17909437,
   "minAndroidSdk": 26,
-  "releaseNotes": "Moneflect v0.2.4: Persist Google ID token on Gmail sign-in as well, and surface explicit ADK Cloud Run / fallback status in AI Chat instead of silent fallback.",
-  "publishedAtEpochMs": 1797025000000,
+  "releaseNotes": "Moneflect v0.2.5: Clean AI Chat without example chips, friendlier ADK assistant that learns from natural language and edits transaction amounts/directions, strict credit-card vs bank-account separation, persistent Gmail token for email fetching, and 24h overlap SMS scanning.",
+  "publishedAtEpochMs": 1797065000000,
   "mandatory": false,
-  "signatureBase64": "hd7TRnsOT46apVhxW+R8iD3+6hFHWpk2NyhvAkr57QBG/h0QOrfTR8wtEyQ1afp+dAyBZ8dOt+Rri5Z4f9CvDw=="
+  "signatureBase64": "IaJuKty3DJ2EGFw2hHp76vArljqXZnj0iZMyN5aTjv/9zgKmLaGC+D9q93RdcE/+/vvsv3o6kr30XChTQbb+Bg=="
 }

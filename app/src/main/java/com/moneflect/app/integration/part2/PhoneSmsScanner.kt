@@ -53,7 +53,7 @@ class PhoneSmsScanner(
 
         val knownIds = runCatching { knownSmsIdsProvider() }.getOrDefault(emptySet())
         val sinceMs = if (!forceFullScan) {
-            runCatching { lastScanEpochMsProvider() }.getOrNull()?.let { (it - 60_000L).coerceAtLeast(0L) }
+            runCatching { lastScanEpochMsProvider() }.getOrNull()?.let { (it - 86_400_000L).coerceAtLeast(0L) }
         } else {
             null
         }
@@ -230,7 +230,7 @@ class PhoneSmsScanner(
         )
 
         private val financialSignalRegex = Regex(
-            pattern = """(?i)\b(?:debited|credited|spent|paid|received|withdrawn|deposited|txn|upi|imps|neft|rtgs|avl\.?\s*bal|available\s+bal|a/c|acct|card|bill|statement|rs\.?|inr)\b|₹""",
+            pattern = """(?i)\b(?:debited|credited|spent|paid|received|sent|purchase|emi|autopay|mandate|refund|withdrawn|deposited|txn|upi|imps|neft|rtgs|avl\.?\s*bal|available\s+bal|a/c|acct|card|bill|statement|rs\.?|inr)\b|₹""",
         )
 
         fun looksLikeFinancialSms(body: String): Boolean =
@@ -241,7 +241,7 @@ class PhoneSmsScanner(
         )
 
         private val creditCardRegex = Regex(
-            pattern = """(?i)\b(?:credit\s*card|cc)\b""",
+            pattern = """(?i)\b(?:credit\s*card|cc)\b|\b(?:card\s*(?:ending|no\.?|number|xx|x{2,}|\*{2,})|spent\s+on\s+(?:your\s+)?card)\b""",
         )
 
         fun extractBankName(sender: String, body: String): String? {

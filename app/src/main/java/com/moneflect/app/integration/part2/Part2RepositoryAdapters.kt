@@ -134,12 +134,16 @@ internal class Part2TransactionRepositoryAdapter(
         }
 
         val allAccounts = accountDao.getAllAccounts()
-        val isCreditCardTx = transaction.type == TransactionType.CREDIT_CARD_PURCHASE ||
-            PhoneSmsScanner.isCreditCardMessage("${transaction.merchant} ${transaction.description.orEmpty()}")
         val suffix = transaction.maskedAccountSuffix
             ?.trim()
             ?.takeLast(4)
             ?.takeIf { it.isNotEmpty() }
+        val knownCardWithSuffix = suffix?.let { s ->
+            creditCardDao?.getAllCards()?.any { !it.isArchived && it.maskedIdentifier?.takeLast(4) == s } == true
+        } ?: false
+        val isCreditCardTx = transaction.type == TransactionType.CREDIT_CARD_PURCHASE ||
+            knownCardWithSuffix ||
+            PhoneSmsScanner.isCreditCardMessage("${transaction.merchant} ${transaction.description.orEmpty()}")
 
         if (suffix != null && !isCreditCardTx) {
             allAccounts.firstOrNull {
@@ -194,17 +198,18 @@ internal class Part2TransactionRepositoryAdapter(
         now: Long,
     ): String? {
         val dao = creditCardDao ?: return null
-        val isCreditCardTx = transaction.type == TransactionType.CREDIT_CARD_PURCHASE ||
-            transaction.type == TransactionType.CREDIT_CARD_REPAYMENT ||
-            PhoneSmsScanner.isCreditCardMessage("${transaction.merchant} ${transaction.description.orEmpty()}")
-        if (!isCreditCardTx) return null
-
         val suffix = transaction.maskedAccountSuffix
             ?.trim()
             ?.takeLast(4)
             ?.takeIf { it.isNotEmpty() }
-
         val allCards = dao.getAllCards()
+        val matchesKnownCard = suffix != null && allCards.any { !it.isArchived && it.maskedIdentifier?.takeLast(4) == suffix }
+        val isCreditCardTx = transaction.type == TransactionType.CREDIT_CARD_PURCHASE ||
+            transaction.type == TransactionType.CREDIT_CARD_REPAYMENT ||
+            matchesKnownCard ||
+            PhoneSmsScanner.isCreditCardMessage("${transaction.merchant} ${transaction.description.orEmpty()}")
+        if (!isCreditCardTx) return null
+
         var card = transaction.counterpartyAccountId?.let { id -> allCards.firstOrNull { it.id == id } }
             ?: transaction.accountId?.let { id -> allCards.firstOrNull { it.id == id } }
             ?: suffix?.let { s ->

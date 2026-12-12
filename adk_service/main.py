@@ -103,7 +103,13 @@ def _decode_response(text: str) -> dict[str, Any]:
     try:
         result = json.loads(candidate)
     except json.JSONDecodeError as exc:
-        raise HTTPException(status_code=502, detail="Agent returned invalid JSON") from exc
+        match = re.search(r"\{.*\}", candidate, flags=re.DOTALL)
+        if not match:
+            raise HTTPException(status_code=502, detail="Agent returned invalid JSON") from exc
+        try:
+            result = json.loads(match.group(0))
+        except json.JSONDecodeError as inner_exc:
+            raise HTTPException(status_code=502, detail="Agent returned invalid JSON") from inner_exc
     if not isinstance(result, dict) or not isinstance(result.get("actions", []), list):
         raise HTTPException(status_code=502, detail="Agent response does not match the contract")
     return result
@@ -125,7 +131,7 @@ def _validate_actions(actions: list[Any], context: dict[str, Any]) -> list[dict[
         kind = action["type"]
         allowed_fields = {
             "UPSERT_RULE": {"type", "pattern", "categoryId", "categoryName", "transactionType", "applyToExisting"},
-            "UPDATE_TRANSACTION": {"type", "transactionId", "categoryId", "transactionType", "merchant", "notes"},
+            "UPDATE_TRANSACTION": {"type", "transactionId", "categoryId", "categoryName", "transactionType", "merchant", "notes", "amountMinor", "direction"},
             "DELETE_TRANSACTION": {"type", "transactionId"},
             "RENAME_ACCOUNT": {"type", "accountId", "nickname", "bankOrProvider"},
             "MARK_BILL_PAID": {"type", "statementId", "paidAmountMinor"},
@@ -134,7 +140,7 @@ def _validate_actions(actions: list[Any], context: dict[str, Any]) -> list[dict[
         }[kind]
         action = {key: value for key, value in action.items() if key in allowed_fields}
         if kind == "UPSERT_RULE":
-            if not _valid_category(action, category_ids) or not _is_nonempty_string(action.get("pattern")):
+            if (not _valid_category(action, category_ids) and not _is_nonempty_string(action.get("categoryName"))) or not _is_nonempty_string(action.get("pattern")):
                 continue
             if action.get("transactionType") not in (None, *TRANSACTION_TYPES):
                 continue
@@ -143,10 +149,14 @@ def _validate_actions(actions: list[Any], context: dict[str, Any]) -> list[dict[
             if action.get("transactionId") not in transaction_ids:
                 continue
             if kind == "UPDATE_TRANSACTION":
-                if action.get("categoryId") is not None and not _valid_category(action, category_ids):
+                if action.get("categoryId") is not None and not _valid_category(action, category_ids) and not _is_nonempty_string(action.get("categoryName")):
                     continue
                 if action.get("transactionType") not in (None, *TRANSACTION_TYPES):
                     continue
+                if action.get("amountMinor") is not None and not _is_nonnegative_int(action.get("amountMinor")):
+                    action.pop("amountMinor", None)
+                if action.get("direction") not in (None, "DEBIT", "CREDIT"):
+                    action.pop("direction", None)
         elif kind == "RENAME_ACCOUNT":
             if action.get("accountId") not in account_ids or not _is_nonempty_string(action.get("nickname")):
                 continue
