@@ -521,13 +521,65 @@ private fun CategoryBreakdownCard(
             InsightsEmptyHint(text = "No categorized expenses recorded in this period.")
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                val palette = listOf(
+                    MaterialTheme.colorScheme.primary,
+                    MaterialTheme.colorScheme.secondary,
+                    MaterialTheme.colorScheme.tertiary,
+                    Color(0xFF4F8A6E),
+                    Color(0xFFD4894A),
+                    Color(0xFF6B7BA8),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Canvas(modifier = Modifier.size(92.dp)) {
+                        val strokeWidth = 18.dp.toPx()
+                        var startAngle = -90f
+                        categories.take(6).forEachIndexed { idx, item ->
+                            val sweep = (item.sharePercent / 100f) * 360f * animationProgress
+                            if (sweep > 0f) {
+                                drawArc(
+                                    color = palette[idx % palette.size],
+                                    startAngle = startAngle,
+                                    sweepAngle = sweep,
+                                    useCenter = false,
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = strokeWidth),
+                                )
+                                startAngle += sweep
+                            }
+                        }
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        categories.take(4).forEachIndexed { idx, item ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(palette[idx % palette.size]),
+                                )
+                                Text(
+                                    text = "${item.categoryName} (${item.sharePercent.roundToInt()}%)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
                 categories.forEachIndexed { index, item ->
                     val barFraction = ((item.sharePercent / 100f) * animationProgress).coerceIn(0f, 1f)
-                    val barColor = if (index % 2 == 0) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.secondary
-                    }
+                    val barColor = palette[index % palette.size]
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),

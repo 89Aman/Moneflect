@@ -420,8 +420,8 @@ private fun TransactionLedgerCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -434,7 +434,8 @@ private fun TransactionLedgerCard(
                 ) {
                     Text(
                         text = tx.merchantOrDescription,
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -452,7 +453,7 @@ private fun TransactionLedgerCard(
                             append(" · ")
                             append(row.categoryName)
                         },
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.labelSmall,
                         color = extended.mutedText,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

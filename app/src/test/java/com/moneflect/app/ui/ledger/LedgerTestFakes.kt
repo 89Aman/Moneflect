@@ -318,6 +318,11 @@ internal class ReactiveFakeFixedDepositDao : FixedDepositDao {
     override fun observeTotalActivePrincipalMinor(): Flow<Long> = observeActiveDeposits().map { list ->
         list.sumOf { it.principalMinor }
     }
+
+    override suspend fun deleteById(id: String) {
+        deposits.remove(id)
+        flow.value = deposits.values.sortedBy { it.maturityDate }
+    }
 }
 
 internal class ReactiveFakeInsightsDao : InsightsDao {

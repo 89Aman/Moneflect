@@ -285,6 +285,7 @@ internal class FakeFixedDepositDao : FixedDepositDao {
     override suspend fun getAllDeposits(): List<FixedDepositEntity> = deposits.values.toList()
     override fun observeUpcomingMaturities(fromMillis: Long, toMillis: Long): Flow<List<FixedDepositEntity>> = MutableStateFlow(emptyList())
     override fun observeTotalActivePrincipalMinor(): Flow<Long> = MutableStateFlow(0L)
+    override suspend fun deleteById(id: String) { deposits.remove(id) }
 }
 
 internal class FakeBudgetDao : BudgetDao {

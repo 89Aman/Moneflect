@@ -46,12 +46,9 @@ interface FixedDepositDao {
     )
     fun observeUpcomingMaturities(fromMillis: Long, toMillis: Long): Flow<List<FixedDepositEntity>>
 
-    @Query(
-        """
-        SELECT COALESCE(SUM(principal_minor), 0)
-        FROM fixed_deposits
-        WHERE renewal_status IN ('ACTIVE', 'AUTO_RENEW')
-        """
-    )
+    @Query("SELECT COALESCE(SUM(principal_minor), 0) FROM fixed_deposits WHERE renewal_status IN ('ACTIVE', 'AUTO_RENEW')")
     fun observeTotalActivePrincipalMinor(): Flow<Long>
+
+    @Query("DELETE FROM fixed_deposits WHERE id = :id")
+    suspend fun deleteById(id: String)
 }

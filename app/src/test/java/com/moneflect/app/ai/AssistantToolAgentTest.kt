@@ -213,4 +213,26 @@ class AssistantToolAgentTest {
         assertEquals(true, txDao.getById("tx-del-1")?.isDeleted)
         assertEquals(800_000L, budgetDao.getAll().firstOrNull()?.monthlyLimitMinor)
     }
+
+    @Test
+    fun createsFixedDepositFromNaturalLanguagePrompt() = runTest {
+        val txDao = FakeTransactionDao()
+        val cardDao = FakeCreditCardDao()
+        val catDao = FakeCategoryDao()
+        val ruleDao = FakeMerchantRuleDao()
+        val fdDao = com.moneflect.app.data.FakeFixedDepositDao()
+
+        val agent = AssistantToolAgent(
+            transactionDao = txDao,
+            creditCardDao = cardDao,
+            categoryDao = catDao,
+            merchantRuleDao = ruleDao,
+            fixedDepositDao = fdDao,
+            clockMs = { fixedNow },
+        )
+
+        val reply = agent.handlePrompt("add a fd of 10k")
+        assertTrue(reply.text.contains("10000"))
+        assertEquals(1_000_000L, fdDao.getAllDeposits().firstOrNull()?.principalMinor)
+    }
 }

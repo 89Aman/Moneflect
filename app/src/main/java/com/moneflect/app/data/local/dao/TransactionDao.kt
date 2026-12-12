@@ -93,6 +93,7 @@ interface TransactionDao {
         FROM transactions
         WHERE is_deleted = 0
           AND transaction_type IN ('INCOME', 'FD_INTEREST')
+          AND (category_id IS NULL OR category_id != 'cat_self_transfer')
           AND transaction_date >= :fromDate
           AND transaction_date <= :toDate
         """
@@ -113,6 +114,8 @@ interface TransactionDao {
         )
         FROM transactions
         WHERE is_deleted = 0
+          AND transaction_type != 'INTERNAL_TRANSFER'
+          AND (category_id IS NULL OR category_id != 'cat_self_transfer')
           AND transaction_date >= :fromDate
           AND transaction_date <= :toDate
         """

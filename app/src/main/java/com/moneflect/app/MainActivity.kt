@@ -349,6 +349,10 @@ class MainActivity : FragmentActivity() {
                                             merchantRuleDao = container.database.merchantRuleDao(),
                                             accountDao = container.database.accountDao(),
                                             budgetDao = container.database.budgetDao(),
+                                            fixedDepositDao = container.database.fixedDepositDao(),
+                                            onRunFullScan = {
+                                                container.part2Coordinator.runFullScanNow(forceFullScan = true)
+                                            },
                                             remoteAdkClient = adkClient,
                                             adkEndpointProvider = {
                                                 settingsRepository.getSetting("ai_agent_endpoint_url")

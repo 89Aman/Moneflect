@@ -16,8 +16,11 @@ from moneflect_agent import root_agent
 APP_NAME = "moneflect_assistant"
 MAX_CONTEXT_BYTES = 48_000
 ALLOWED_ACTIONS = {
-    "UPSERT_RULE", "UPDATE_TRANSACTION", "DELETE_TRANSACTION", "RENAME_ACCOUNT",
-    "MARK_BILL_PAID", "UPSERT_BUDGET", "LOOKUP_BRAND",
+    "UPSERT_RULE", "UPDATE_TRANSACTION", "DELETE_TRANSACTION", "CREATE_TRANSACTION",
+    "RENAME_ACCOUNT", "CREATE_ACCOUNT", "ARCHIVE_ACCOUNT",
+    "CREATE_FD", "DELETE_FD",
+    "CREATE_CREDIT_CARD", "MARK_BILL_PAID",
+    "UPSERT_BUDGET", "LOOKUP_BRAND", "RUN_FULL_SCAN",
 }
 TRANSACTION_TYPES = {
     "EXPENSE", "INCOME", "INTERNAL_TRANSFER", "CREDIT_CARD_PURCHASE",
@@ -25,12 +28,13 @@ TRANSACTION_TYPES = {
     "FD_INTEREST", "CASH_WITHDRAWAL", "BANK_FEE",
 }
 CONTEXT_FIELDS = {
-    "currency", "accounts", "creditCards", "upcomingBills", "categories", "rules", "recentTransactions",
+    "currency", "accounts", "creditCards", "upcomingBills", "fixedDeposits", "categories", "rules", "recentTransactions",
 }
 ROW_FIELDS = {
     "accounts": {"id", "nickname", "bank", "balanceMinor"},
     "creditCards": {"id", "nickname", "issuer", "outstandingMinor"},
     "upcomingBills": {"statementId", "cardId", "balanceMinor", "minDueMinor", "paidMinor", "dueDateEpochMs", "status"},
+    "fixedDeposits": {"id", "bankOrProvider", "nickname", "principalMinor", "annualInterestRateBps", "tenureDays"},
     "categories": {"id", "name"},
     "rules": {"pattern", "categoryId", "defaultTransactionType"},
     "recentTransactions": {"id", "merchant", "amountMinor", "direction", "type", "categoryId", "dateEpochMs"},
@@ -82,7 +86,11 @@ async def chat(request: ChatRequest, authorization: str | None = Header(default=
     try:
         async for event in runner.run_async(user_id=user_id, session_id=session_id, new_message=message):
             if event.is_final_response() and event.content:
-                final_text = "".join(part.text or "" for part in event.content.parts or [])
+                final_text = "".join(
+                    (part.text or "")
+                    for part in (event.content.parts or [])
+                    if not getattr(part, "thought", False)
+                )
     finally:
         # Sessions are unique to this request; no user ledger data is retained between calls.
         await session_service.delete_session(app_name=APP_NAME, user_id=user_id, session_id=session_id)
@@ -97,21 +105,27 @@ async def chat(request: ChatRequest, authorization: str | None = Header(default=
 
 def _decode_response(text: str) -> dict[str, Any]:
     candidate = text.strip()
+    if not candidate:
+        return {"reply": "I'm ready to help—could you repeat that?", "actions": []}
     fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", candidate, flags=re.DOTALL | re.IGNORECASE)
     if fenced:
         candidate = fenced.group(1)
     try:
         result = json.loads(candidate)
-    except json.JSONDecodeError as exc:
+    except json.JSONDecodeError:
         match = re.search(r"\{.*\}", candidate, flags=re.DOTALL)
         if not match:
-            raise HTTPException(status_code=502, detail="Agent returned invalid JSON") from exc
+            return {"reply": candidate[:2_000], "actions": []}
         try:
             result = json.loads(match.group(0))
-        except json.JSONDecodeError as inner_exc:
-            raise HTTPException(status_code=502, detail="Agent returned invalid JSON") from inner_exc
-    if not isinstance(result, dict) or not isinstance(result.get("actions", []), list):
-        raise HTTPException(status_code=502, detail="Agent response does not match the contract")
+        except json.JSONDecodeError:
+            return {"reply": candidate[:2_000], "actions": []}
+    if not isinstance(result, dict):
+        return {"reply": candidate[:2_000], "actions": []}
+    if not isinstance(result.get("actions", []), list):
+        result["actions"] = []
+    if not isinstance(result.get("reply"), str):
+        result["reply"] = candidate[:2_000]
     return result
 
 
@@ -121,6 +135,7 @@ def _validate_actions(actions: list[Any], context: dict[str, Any]) -> list[dict[
     account_ids = _ids(context.get("accounts"), "id")
     card_ids = _ids(context.get("creditCards"), "id")
     statement_ids = _ids(context.get("upcomingBills"), "statementId")
+    fd_ids = _ids(context.get("fixedDeposits"), "id")
     transaction_ids = _ids(context.get("recentTransactions"), "id")
     category_ids = _ids(context.get("categories"), "id")
     validated: list[dict[str, Any]] = []
@@ -133,10 +148,17 @@ def _validate_actions(actions: list[Any], context: dict[str, Any]) -> list[dict[
             "UPSERT_RULE": {"type", "pattern", "categoryId", "categoryName", "transactionType", "applyToExisting"},
             "UPDATE_TRANSACTION": {"type", "transactionId", "categoryId", "categoryName", "transactionType", "merchant", "notes", "amountMinor", "direction"},
             "DELETE_TRANSACTION": {"type", "transactionId"},
+            "CREATE_TRANSACTION": {"type", "merchant", "amountMinor", "direction", "transactionType", "categoryId", "categoryName", "accountId", "notes"},
             "RENAME_ACCOUNT": {"type", "accountId", "nickname", "bankOrProvider"},
+            "CREATE_ACCOUNT": {"type", "nickname", "bankOrProvider", "accountType", "balanceMinor"},
+            "ARCHIVE_ACCOUNT": {"type", "accountId"},
+            "CREATE_FD": {"type", "bankOrProvider", "nickname", "principalMinor", "annualInterestRateBps", "tenureDays"},
+            "DELETE_FD": {"type", "fdId"},
+            "CREATE_CREDIT_CARD": {"type", "issuer", "nickname", "creditLimitMinor", "outstandingMinor"},
             "MARK_BILL_PAID": {"type", "statementId", "paidAmountMinor"},
-            "UPSERT_BUDGET": {"type", "categoryId", "monthlyLimitMinor", "effectiveMonth"},
+            "UPSERT_BUDGET": {"type", "categoryId", "categoryName", "monthlyLimitMinor", "effectiveMonth"},
             "LOOKUP_BRAND": {"type", "brand"},
+            "RUN_FULL_SCAN": {"type"},
         }[kind]
         action = {key: value for key, value in action.items() if key in allowed_fields}
         if kind == "UPSERT_RULE":
@@ -157,14 +179,36 @@ def _validate_actions(actions: list[Any], context: dict[str, Any]) -> list[dict[
                     action.pop("amountMinor", None)
                 if action.get("direction") not in (None, "DEBIT", "CREDIT"):
                     action.pop("direction", None)
+        elif kind == "CREATE_TRANSACTION":
+            if not _is_nonempty_string(action.get("merchant")) or not _is_nonnegative_int(action.get("amountMinor")):
+                continue
+            if action.get("direction") not in ("DEBIT", "CREDIT"):
+                action["direction"] = "DEBIT"
+            if action.get("transactionType") not in TRANSACTION_TYPES:
+                action["transactionType"] = "EXPENSE" if action["direction"] == "DEBIT" else "INCOME"
         elif kind == "RENAME_ACCOUNT":
             if action.get("accountId") not in account_ids or not _is_nonempty_string(action.get("nickname")):
+                continue
+        elif kind == "CREATE_ACCOUNT":
+            if not _is_nonempty_string(action.get("nickname")):
+                continue
+        elif kind == "ARCHIVE_ACCOUNT":
+            if action.get("accountId") not in account_ids:
+                continue
+        elif kind == "CREATE_FD":
+            if not _is_nonnegative_int(action.get("principalMinor")):
+                continue
+        elif kind == "DELETE_FD":
+            if action.get("fdId") not in fd_ids:
+                continue
+        elif kind == "CREATE_CREDIT_CARD":
+            if not _is_nonempty_string(action.get("nickname")) and not _is_nonempty_string(action.get("issuer")):
                 continue
         elif kind == "MARK_BILL_PAID":
             if action.get("statementId") not in statement_ids or not _is_nonnegative_int(action.get("paidAmountMinor")):
                 continue
         elif kind == "UPSERT_BUDGET":
-            if not _valid_category(action, category_ids) or not _is_nonnegative_int(action.get("monthlyLimitMinor")):
+            if (not _valid_category(action, category_ids) and not _is_nonempty_string(action.get("categoryName"))) or not _is_nonnegative_int(action.get("monthlyLimitMinor")):
                 continue
             if not isinstance(action.get("effectiveMonth"), str) or not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", action["effectiveMonth"]):
                 continue

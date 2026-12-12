@@ -1,12 +1,12 @@
 {
-  "versionCode": 13,
-  "versionName": "0.2.5",
-  "downloadUrl": "https://github.com/89Aman/Moneflect/releases/download/v0.2.5/app-release.apk",
-  "sha256Checksum": "ea2f81f4c4f8da4523d3745a58d8046e161f9a5ff1b8adfbe75eecb7e3078c87",
-  "sizeBytes": 17909437,
+  "versionCode": 14,
+  "versionName": "0.2.6",
+  "downloadUrl": "https://github.com/89Aman/Moneflect/releases/download/v0.2.6/app-release.apk",
+  "sha256Checksum": "c6ff9e197814d46a0f12f81e4c5dc9349bfba507a8619b2e779268d7aa1fdda9",
+  "sizeBytes": 17925821,
   "minAndroidSdk": 26,
-  "releaseNotes": "Moneflect v0.2.5: Clean AI Chat without example chips, friendlier ADK assistant that learns from natural language and edits transaction amounts/directions, strict credit-card vs bank-account separation, persistent Gmail token for email fetching, and 24h overlap SMS scanning.",
-  "publishedAtEpochMs": 1797065000000,
+  "releaseNotes": "Moneflect v0.2.6: Full AI CRUD parity (Fixed Deposits, Accounts, Cards, Transactions, Scans), ADK 502 fix, UPI self-transfer excluded from income/cashflow/expenses, Insights category donut chart, and smaller transaction card labels.",
+  "publishedAtEpochMs": 1797075000000,
   "mandatory": false,
-  "signatureBase64": "IaJuKty3DJ2EGFw2hHp76vArljqXZnj0iZMyN5aTjv/9zgKmLaGC+D9q93RdcE/+/vvsv3o6kr30XChTQbb+Bg=="
+  "signatureBase64": "WdpPLw1uDh8bp7E2CV8J7zeSfElKviEURi57zmw9JnjlV7XzQtlY+1zjKRmXRmWiDBmbV/zR4h3feZXhSvL1DA=="
 }

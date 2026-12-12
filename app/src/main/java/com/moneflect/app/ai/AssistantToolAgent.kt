@@ -4,13 +4,22 @@ import com.moneflect.app.data.local.dao.AccountDao
 import com.moneflect.app.data.local.dao.BudgetDao
 import com.moneflect.app.data.local.dao.CategoryDao
 import com.moneflect.app.data.local.dao.CreditCardDao
+import com.moneflect.app.data.local.dao.FixedDepositDao
 import com.moneflect.app.data.local.dao.MerchantRuleDao
 import com.moneflect.app.data.local.dao.TransactionDao
+import com.moneflect.app.data.local.entity.AccountEntity
+import com.moneflect.app.data.local.entity.AccountTypes
+import com.moneflect.app.data.local.entity.BalanceConfidenceLevel
 import com.moneflect.app.data.local.entity.BudgetEntity
 import com.moneflect.app.data.local.entity.CardStatementStatuses
 import com.moneflect.app.data.local.entity.CategorizationStates
 import com.moneflect.app.data.local.entity.CategoryEntity
+import com.moneflect.app.data.local.entity.CreditCardEntity
+import com.moneflect.app.data.local.entity.FixedDepositEntity
 import com.moneflect.app.data.local.entity.MerchantRuleEntity
+import com.moneflect.app.data.local.entity.TransactionDirections
+import com.moneflect.app.data.local.entity.TransactionEntity
+import com.moneflect.app.data.local.entity.TransactionSourceTypes
 import com.moneflect.app.data.local.entity.TransactionTypes
 import com.moneflect.app.integration.part2.MerchantWebLookupTool
 import kotlinx.coroutines.Dispatchers
@@ -45,6 +54,8 @@ class AssistantToolAgent(
     private val merchantRuleDao: MerchantRuleDao,
     private val accountDao: AccountDao? = null,
     private val budgetDao: BudgetDao? = null,
+    private val fixedDepositDao: FixedDepositDao? = null,
+    private val onRunFullScan: (suspend () -> String)? = null,
     private val webLookupTool: MerchantWebLookupTool = MerchantWebLookupTool(),
     private val remoteAdkClient: RemoteAdkAgentClient? = null,
     private val adkEndpointProvider: suspend () -> String = { RemoteAdkAgentClient.DEFAULT_CLOUD_RUN_URL },
@@ -118,7 +129,15 @@ class AssistantToolAgent(
             return buildCreditCardBillsReply()
         }
 
-        // 2. Budget creation / update
+        // 2. Fixed Deposit creation (e.g. "add a FD of 10k")
+        if ((lower.contains("fd") || lower.contains("fixed deposit")) &&
+            (lower.contains("add") || lower.contains("create") || lower.contains("new") || lower.contains("make")) &&
+            fixedDepositDao != null
+        ) {
+            handleCreateFdPrompt(trimmed)?.let { return it }
+        }
+
+        // 3. Budget creation / update
         if (lower.contains("budget") && budgetDao != null) {
             handleBudgetPrompt(trimmed)?.let { return it }
         }
@@ -172,6 +191,7 @@ class AssistantToolAgent(
         val accounts = accountDao?.getAllAccounts()?.filter { !it.isArchived }.orEmpty()
         val cards = creditCardDao.getAllCards().filter { !it.isArchived }
         val bills = creditCardDao.getAllStatements()
+        val fds = fixedDepositDao?.getAllDeposits().orEmpty()
         val categories = categoryDao.getAll()
         val rules = merchantRuleDao.getAll()
         val recentTxs = transactionDao.getAllActive().take(30)
@@ -208,6 +228,18 @@ class AssistantToolAgent(
                         put("paidMinor", stmt.paidAmountMinor)
                         put("dueDateEpochMs", stmt.dueDate)
                         put("status", stmt.status)
+                    })
+                }
+            })
+            put("fixedDeposits", buildJsonArray {
+                fds.take(15).forEach { fd ->
+                    add(buildJsonObject {
+                        put("id", fd.id)
+                        put("bankOrProvider", fd.bankOrProvider)
+                        fd.nickname?.let { put("nickname", it) }
+                        put("principalMinor", fd.principalMinor)
+                        put("annualInterestRateBps", fd.annualInterestRateBps)
+                        put("tenureDays", fd.tenureDays)
                     })
                 }
             })
@@ -345,9 +377,169 @@ class AssistantToolAgent(
                     applyPatternRuleAndUpdateTransactions(lookup.queryBrand, cat.id, false, now)
                     applied++
                 }
+                "CREATE_FD" -> {
+                    val dao = fixedDepositDao ?: continue
+                    val principal = action.principalMinor?.takeIf { it > 0L } ?: continue
+                    val tenure = (action.tenureDays ?: 365).coerceAtLeast(1)
+                    val rateBps = (action.annualInterestRateBps ?: 650).coerceAtLeast(0)
+                    val bank = action.bankOrProvider?.takeIf { it.isNotBlank() } ?: "Fixed Deposit"
+                    val maturity = now + tenure * 86_400_000L
+                    val expectedMaturity = principal + (principal * rateBps * tenure) / (10_000L * 365L)
+                    dao.upsert(
+                        FixedDepositEntity(
+                            id = "fd_${UUID.randomUUID().toString().take(8)}",
+                            bankOrProvider = bank,
+                            nickname = action.nickname ?: "$bank FD",
+                            principalMinor = principal,
+                            annualInterestRateBps = rateBps,
+                            tenureDays = tenure,
+                            startDate = now,
+                            maturityDate = maturity,
+                            expectedMaturityValueMinor = expectedMaturity,
+                            createdAt = now,
+                            updatedAt = now,
+                        ),
+                    )
+                    applied++
+                }
+                "DELETE_FD" -> {
+                    val fdId = action.fdId ?: continue
+                    fixedDepositDao?.deleteById(fdId)
+                    applied++
+                }
+                "CREATE_ACCOUNT" -> {
+                    val dao = accountDao ?: continue
+                    val nick = action.nickname?.takeIf { it.isNotBlank() } ?: continue
+                    val bal = action.balanceMinor ?: 0L
+                    dao.upsert(
+                        AccountEntity(
+                            id = "acc_${UUID.randomUUID().toString().take(8)}",
+                            nickname = nick,
+                            bankOrProvider = action.bankOrProvider ?: nick,
+                            accountType = action.accountType ?: AccountTypes.BANK_SAVINGS,
+                            openingBalanceEffectiveAt = now,
+                            calculatedBalanceMinor = bal,
+                            confirmedBalanceMinor = if (bal != 0L) bal else null,
+                            balanceConfidence = if (bal != 0L) BalanceConfidenceLevel.CONFIRMED else BalanceConfidenceLevel.ESTIMATED,
+                            balanceSource = "AI_ASSISTANT",
+                            lastSyncedAt = now,
+                            createdAt = now,
+                            updatedAt = now,
+                        ),
+                    )
+                    applied++
+                }
+                "ARCHIVE_ACCOUNT" -> {
+                    val accId = action.accountId ?: continue
+                    accountDao?.setArchived(accId, true, now)
+                    applied++
+                }
+                "CREATE_CREDIT_CARD" -> {
+                    val nick = action.nickname?.takeIf { it.isNotBlank() } ?: action.issuer ?: continue
+                    val issuer = action.issuer ?: nick
+                    creditCardDao.upsertCard(
+                        CreditCardEntity(
+                            id = "cc_${UUID.randomUUID().toString().take(8)}",
+                            issuer = issuer,
+                            nickname = nick,
+                            creditLimitMinor = action.creditLimitMinor ?: 0L,
+                            currentOutstandingMinor = action.outstandingMinor ?: 0L,
+                            balanceConfidence = BalanceConfidenceLevel.ESTIMATED,
+                            lastUpdatedAt = now,
+                            isArchived = false,
+                            createdAt = now,
+                            updatedAt = now,
+                        ),
+                    )
+                    applied++
+                }
+                "CREATE_TRANSACTION" -> {
+                    val merchant = action.merchant?.takeIf { it.isNotBlank() } ?: continue
+                    val amount = action.amountMinor?.takeIf { it > 0L } ?: continue
+                    val accountId = action.accountId ?: accountDao?.getAllAccounts()?.firstOrNull { !it.isArchived }?.id ?: run {
+                        val fallbackId = "acc_auto_primary"
+                        accountDao?.upsert(
+                            AccountEntity(
+                                id = fallbackId,
+                                nickname = "Primary Bank",
+                                bankOrProvider = "Auto-discovered",
+                                accountType = AccountTypes.BANK_SAVINGS,
+                                openingBalanceEffectiveAt = now,
+                                createdAt = now,
+                                updatedAt = now,
+                            ),
+                        )
+                        fallbackId
+                    }
+                    val cat = if (action.categoryId != null || action.categoryName != null) {
+                        resolveOrCreateCategory(action.categoryId, action.categoryName)
+                    } else null
+                    val direction = action.direction?.takeIf { it == TransactionDirections.DEBIT || it == TransactionDirections.CREDIT }
+                        ?: TransactionDirections.DEBIT
+                    val txType = action.transactionType ?: if (direction == TransactionDirections.CREDIT) TransactionTypes.INCOME else TransactionTypes.EXPENSE
+                    transactionDao.upsert(
+                        TransactionEntity(
+                            id = "tx_${UUID.randomUUID().toString().take(8)}",
+                            amountMinor = amount,
+                            direction = direction,
+                            transactionType = txType,
+                            merchantOrDescription = merchant,
+                            categoryId = cat?.id,
+                            accountId = accountId,
+                            transactionDate = now,
+                            sourceType = TransactionSourceTypes.MANUAL,
+                            categorizationState = CategorizationStates.USER_CONFIRMED,
+                            notes = action.notes,
+                            createdAt = now,
+                            updatedAt = now,
+                        ),
+                    )
+                    applied++
+                }
+                "RUN_FULL_SCAN" -> {
+                    onRunFullScan?.invoke()
+                    applied++
+                }
             }
         }
         return applied
+    }
+
+    private suspend fun handleCreateFdPrompt(prompt: String): AssistantChatMessage? {
+        val dao = fixedDepositDao ?: return null
+        val match = Regex("""(\d+(?:\.\d+)?)\s*(k|lakh|lac|m)?\b""", RegexOption.IGNORE_CASE).find(prompt) ?: return null
+        val base = match.groupValues[1].toDoubleOrNull() ?: return null
+        val multiplier = when (match.groupValues[2].lowercase()) {
+            "k" -> 1_000.0
+            "lakh", "lac" -> 100_000.0
+            "m" -> 1_000_000.0
+            else -> 1.0
+        }
+        val principalMinor = (base * multiplier * 100.0).toLong()
+        if (principalMinor <= 0L) return null
+
+        val now = clockMs()
+        val expectedMaturity = principalMinor + (principalMinor * 650L * 365L) / (10_000L * 365L)
+        dao.upsert(
+            FixedDepositEntity(
+                id = "fd_${UUID.randomUUID().toString().take(8)}",
+                bankOrProvider = "Fixed Deposit",
+                nickname = "FD ₹${formatMinor(principalMinor)}",
+                principalMinor = principalMinor,
+                annualInterestRateBps = 650,
+                tenureDays = 365,
+                startDate = now,
+                maturityDate = now + 365L * 86_400_000L,
+                expectedMaturityValueMinor = expectedMaturity,
+                createdAt = now,
+                updatedAt = now,
+            ),
+        )
+        return AssistantChatMessage(
+            isUser = false,
+            text = "Done! Added a Fixed Deposit of ₹${formatMinor(principalMinor)} (6.5% p.a., 1 year).",
+            actionSummary = "Created FD: ₹${formatMinor(principalMinor)}",
+        )
     }
 
     private suspend fun handleAmountCorrectionPrompt(prompt: String): AssistantChatMessage? {

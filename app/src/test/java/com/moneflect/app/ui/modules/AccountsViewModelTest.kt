@@ -481,6 +481,10 @@ private class ReactiveFakeFixedDepositDao : FixedDepositDao {
         observeActiveDeposits().map { list -> list.filter { it.maturityDate in fromMillis..toMillis } }
     override fun observeTotalActivePrincipalMinor(): Flow<Long> =
         observeActiveDeposits().map { list -> list.sumOf { it.principalMinor } }
+    override suspend fun deleteById(id: String) {
+        map.remove(id)
+        flow.value = map.values.sortedBy { it.maturityDate }
+    }
 }
 
 private class ReactiveFakeCibilSnapshotDao : CibilSnapshotDao {

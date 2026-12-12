@@ -71,6 +71,8 @@ interface InsightsDao {
                END), 0) AS total_expense_minor
         FROM transactions
         WHERE is_deleted = 0
+          AND transaction_type != 'INTERNAL_TRANSFER'
+          AND (category_id IS NULL OR category_id != 'cat_self_transfer')
           AND transaction_date >= :fromDate
           AND transaction_date <= :toDate
         GROUP BY year_month
@@ -92,6 +94,7 @@ interface InsightsDao {
         FROM transactions t
         LEFT JOIN categories c ON t.category_id = c.id
         WHERE t.is_deleted = 0
+          AND (t.category_id IS NULL OR t.category_id != 'cat_self_transfer')
           AND t.transaction_type IN ('EXPENSE', 'CREDIT_CARD_PURCHASE', 'BANK_FEE', 'REFUND')
           AND t.transaction_date >= :fromDate
           AND t.transaction_date <= :toDate
@@ -201,6 +204,7 @@ interface InsightsDao {
         FROM transactions t
         LEFT JOIN categories c ON t.category_id = c.id
         WHERE t.is_deleted = 0
+          AND (t.category_id IS NULL OR t.category_id != 'cat_self_transfer')
           AND t.transaction_type IN ('EXPENSE', 'CREDIT_CARD_PURCHASE', 'BANK_FEE', 'REFUND')
           AND t.transaction_date >= :previousFrom
           AND t.transaction_date <= :currentTo

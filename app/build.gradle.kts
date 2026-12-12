@@ -35,8 +35,8 @@ android {
         applicationId = "com.moneflect.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 13
-        versionName = "0.2.5"
+        versionCode = 14
+        versionName = "0.2.6"
 
         buildConfigField("String", "SENTRY_DSN", "\"$sentryDsn\"")
 
